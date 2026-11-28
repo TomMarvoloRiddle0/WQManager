@@ -18,7 +18,7 @@
 | App Group | `group.mumu.wqmanager` |
 | Scheme | `WQManager` |
 | Deployment target | `26.0` |
-| Marketing version | `0.5.1` (build `5`, release revision `0.5.1`) |
+| Marketing version | `0.6.0` (build `6`, release revision `0.6.0`) |
 
 If you fork the project, change the bundle identifiers, the App Group, and the
 entitlements of **both** targets to your own values. The app and the share
@@ -85,7 +85,7 @@ WQManager-<marketing>-build<build>-unsigned.ipa
 WQManager-<marketing>-build<build>-dev.ipa
 ```
 
-Example for 0.5.1 build 5: `WQManager-0.5.1-build5-unsigned.ipa`. Do not use names
+Example for 0.6.0 build 6: `WQManager-0.6.0-build6-unsigned.ipa`. Do not use names
 such as `WQManager-0.5.0-beta-dev.ipa`.
 
 ## Tests

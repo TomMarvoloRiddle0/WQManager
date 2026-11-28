@@ -6,6 +6,32 @@ semantic versioning once it reaches 1.0.
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-11-28
+
+Version 0.6.0, build 6. Adds shared-container cleanup — the second half of
+issue #4 — on top of the 0.5.1 overview.
+
+### Added
+
+- Clean up the shared App Group this build owns: select files or folders in the
+  container, review what moves, and send them to the recycle bin instead of
+  unlinking them. Restore from Settings › Recycle Bin; every move is recorded.
+  Other containers stay read-only, because their membership cannot be proven.
+
+### Changed
+
+- The storage trend chart now colours each segment by direction: growth in red,
+  shrinkage in green. It prints the newest size and the latest comparable delta,
+  keeps flat series off the edges, and thins long histories instead of packing
+  samples together.
+- The shared-container overview says when this build carries no App Group
+  entitlement, instead of showing "0 containers" as if the device had none.
+
+### Fixed
+
+- A scan-history entry with an unreadable date can no longer empty the whole
+  history: out-of-range samples are skipped on load and rejected on record.
+
 ## [0.5.1] — 2026-11-28
 
 Version 0.5.1, build 5. The build number stays monotonic across the 0.5 line,
