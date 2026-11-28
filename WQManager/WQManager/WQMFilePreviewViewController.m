@@ -6,6 +6,7 @@
 #import "WQMFilePreviewViewController.h"
 #import <ImageIO/ImageIO.h>
 #import "WQMStructuredViewController.h"
+#import "WQMStructuredFile.h"
 #import "WQMFilePreviewModel.h"
 #import "WQMLanguageManager.h"
 #import "WQMTheme.h"
@@ -53,8 +54,9 @@ static const NSUInteger kWQMPreviewHexBytes = 4096;
         return;
     }
 
-    NSString *extension = self.filePath.pathExtension.lowercaseString;
-    if ([@[@"plist", @"db", @"sqlite", @"sqlite3"] containsObject:extension]) {
+    // Header detection first: extensionless databases (for example
+    // `Envelope Index`) and binary plists are common in app containers.
+    if ([WQMStructuredFile kindForPath:self.filePath] != WQMStructuredKindUnknown) {
         WQMStructuredViewController *inspector = [[WQMStructuredViewController alloc] initWithPath:self.filePath];
         [self addChildViewController:inspector];
         inspector.view.translatesAutoresizingMaskIntoConstraints = NO;

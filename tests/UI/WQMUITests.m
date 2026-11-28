@@ -4,10 +4,17 @@
 @implementation WQMUITests
 - (XCUIApplication *)launchFeature:(NSString *)feature language:(NSString *)language
 {
+    return [self launchFeature:feature language:language environment:@{}];
+}
+- (XCUIApplication *)launchFeature:(NSString *)feature language:(NSString *)language
+                       environment:(NSDictionary<NSString *, NSString *> *)environment
+{
     self.continueAfterFailure = NO;
     XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:@"mumu.pduola.WQManager"];
-    app.launchEnvironment = @{@"WQM_UI_FIXTURES":@"1", @"WQM_UI_FEATURE":feature,
-        @"WQM_UI_APPEARANCE":[language isEqual:@"en"] ? @"dark" : @"light", @"WQM_ICON_REMOTE":@"0"};
+    NSMutableDictionary *launchEnvironment = [@{@"WQM_UI_FIXTURES":@"1", @"WQM_UI_FEATURE":feature,
+        @"WQM_UI_APPEARANCE":[language isEqual:@"en"] ? @"dark" : @"light", @"WQM_ICON_REMOTE":@"0"} mutableCopy];
+    [launchEnvironment addEntriesFromDictionary:environment];
+    app.launchEnvironment = launchEnvironment;
     app.launchArguments = @[@"-WQMAcceptedDisclaimerVersion", @"2026-11-10-v1", @"-WQManagerLanguage", language];
     [app launch]; return app;
 }
@@ -43,6 +50,20 @@
     XCTAssertTrue([nested waitForExistenceWithTimeout:10]); [nested tap];
     XCTAssertTrue([app.staticTexts[@"theme"] waitForExistenceWithTimeout:10]);
     [self attachScreenshot:app name:@"plist-tree-en-dark"];
+    [app terminate];
+}
+- (void)testExtensionlessDatabaseUsesHeaderDetection
+{
+    // `inspection-database` has no extension; only the SQLite header identifies it.
+    XCUIApplication *app = [self launchFeature:@"sqlitedb" language:@"zh-Hans"];
+    XCUIElement *open = app.staticTexts[@"制作只读工作副本"];
+    XCTAssertTrue([open waitForExistenceWithTimeout:15]); [open tap];
+    [app.alerts.buttons[@"继续"] tap];
+    XCUIElement *table = app.staticTexts[@"messages"];
+    XCTAssertTrue([table waitForExistenceWithTimeout:15], @"extensionless database must open the SQLite browser, not the hex preview");
+    [table tap];
+    XCTAssertTrue([app.staticTexts[@"第 1 行"] waitForExistenceWithTimeout:10]);
+    [self attachScreenshot:app name:@"extensionless-database-zh"];
     [app terminate];
 }
 - (void)testLargeImagePreview
@@ -171,4 +192,79 @@
     [app terminate];
 }
 
+
+- (void)testStorageDetailShowsNewestMeasuredSize
+{
+    XCUIApplication *app = [self launchFeature:@"trend" language:@"en"];
+    XCUIElement *summary = app.staticTexts[@"storage.detail.summary"];
+    XCTAssertTrue([summary waitForExistenceWithTimeout:15]);
+    // The scan records the fixture's current size after seeding earlier, smaller samples.
+    XCTAssertTrue([summary.label hasPrefix:@"Now 12.88 GB ·"], @"Unexpected summary: %@", summary.label);
+    [app terminate];
+}
+
+- (void)testStorageTrendExplainsMeasurementCoverage
+{
+    XCUIApplication *app = [self launchFeature:@"history" language:@"zh-Hans"];
+    XCUIElement *coverage = app.staticTexts[@"storage.total.coverage"];
+    XCTAssertTrue([coverage waitForExistenceWithTimeout:15]);
+    XCTAssertEqualObjects(coverage.label, @"最新数据点包含 5 个 App。测量范围或容器变化时，曲线断开。");
+    XCTAssertTrue(coverage.hittable);
+    XCUIElement *week = app.buttons[@"近 7 天"];
+    XCTAssertTrue(week.hittable);
+    [week tap];
+    XCTAssertTrue([app.staticTexts[@"近 7 天 · 按增长排序"] waitForExistenceWithTimeout:5]);
+    [self attachScreenshot:app name:@"storage-trend-coverage-zh"];
+    [app terminate];
+}
+
+- (void)testDirectorySnapshotLocatesGrowth
+{
+    XCUIApplication *app = [self launchFeature:@"trend" language:@"zh-Hans"];
+    XCUIElement *directories = app.buttons[@"storage.detail.directories"];
+    XCTAssertTrue([directories waitForExistenceWithTimeout:15]);
+    [directories tap];
+    XCTAssertTrue([app.tables[@"directory.snapshot.table"] waitForExistenceWithTimeout:10]);
+    XCUIElement *summary = app.staticTexts[@"directory.snapshot.summary"];
+    XCTAssertTrue([summary waitForExistenceWithTimeout:10]);
+    XCUIElement *capture = app.buttons[@"directory.snapshot.capture"];
+    XCTAssertTrue([capture waitForExistenceWithTimeout:10]);
+    [capture tap];
+    XCTAssertTrue([app.cells[@"directory.snapshot.latest"] waitForExistenceWithTimeout:30]);
+    [self attachScreenshot:app name:@"directory-snapshot-one-zh"];
+    [capture tap];
+    NSPredicate *compared = [NSPredicate predicateWithFormat:@"label BEGINSWITH %@", @"合计"];
+    XCTAssertTrue([[app.staticTexts matchingPredicate:compared].firstMatch waitForExistenceWithTimeout:30]);
+    XCTAssertTrue([app.staticTexts[@"两次记录之间没有目录体积变化"] waitForExistenceWithTimeout:10]);
+    [self attachScreenshot:app name:@"directory-snapshot-compared-zh"];
+    [app terminate];
+}
+
+- (void)testDirectorySnapshotJumpsIntoLens
+{
+    XCUIApplication *app = [self launchFeature:@"trend" language:@"zh-Hans"
+                                   environment:@{@"WQM_UI_DIRECTORY_MUTATE":@"1"}];
+    XCUIElement *directories = app.buttons[@"storage.detail.directories"];
+    XCTAssertTrue([directories waitForExistenceWithTimeout:15]);
+    [directories tap];
+    XCTAssertTrue([app.tables[@"directory.snapshot.table"] waitForExistenceWithTimeout:10]);
+    XCUIElement *capture = app.buttons[@"directory.snapshot.capture"];
+    XCTAssertTrue([capture waitForExistenceWithTimeout:10]);
+    [capture tap];
+    XCTAssertTrue([app.cells[@"directory.snapshot.latest"] waitForExistenceWithTimeout:30]);
+    [capture tap];
+    NSPredicate *compared = [NSPredicate predicateWithFormat:@"label BEGINSWITH %@", @"合计"];
+    XCTAssertTrue([[app.staticTexts matchingPredicate:compared].firstMatch waitForExistenceWithTimeout:30]);
+    XCUIElement *folder = app.staticTexts[@"Library/Caches"].firstMatch;
+    XCTAssertTrue([folder waitForExistenceWithTimeout:10], @"the changed folder must be listed");
+    [self attachScreenshot:app name:@"directory-snapshot-changed-zh"];
+    [folder tap];
+    XCTAssertTrue([app.otherElements[@"space.lens.screen"] waitForExistenceWithTimeout:15]);
+    [self attachScreenshot:app name:@"directory-snapshot-lens-zh"];
+    [app terminate];
+}
+
+/// The fixture path is the only one the other tests cover; this one walks the
+/// real collectors (LaunchServices, container_query, own entitlement) so a crash
+/// or a hang on that path is caught before a device build.
 @end

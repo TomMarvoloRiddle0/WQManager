@@ -229,6 +229,7 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
 {
     [super viewDidLoad];
     self.view.backgroundColor = WQMTheme.canvasColor;
+    self.view.accessibilityIdentifier = @"space.lens.screen";
     self.navigationItem.title = _app.displayName;
     [WQMTheme configureNavigationBar:self.navigationController.navigationBar];
 
@@ -309,6 +310,7 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
     _tableView.contentInset = UIEdgeInsetsMake(12, 0, 12, 0);
     _tableView.backgroundColor = UIColor.clearColor;
     _tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
+    _tableView.accessibilityIdentifier = @"space.lens.table";
     _tableView.dataSource = self;
     _tableView.delegate = self;
     _tableView.rowHeight = 74;

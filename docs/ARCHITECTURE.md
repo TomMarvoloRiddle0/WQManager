@@ -32,6 +32,7 @@ to provide, and where the sharp edges are.
 │          WQMSettingsViewController  WQMCreditsViewController   │
 │          WQMSpaceLensViewController                            │
 │          WQMStorageChangesViewController                       │
+│          WQMDirectoryChangesViewController                     │
 │          WQMFileAuditViewController                            │
 │          WQMGlobalFileSearchViewController                     │
 │          WQMExportCenterViewController                         │
@@ -42,6 +43,7 @@ to provide, and where the sharp edges are.
 │          WQMRestoreService  WQMCacheService  WQMScanHistory    │
 │          WQMBackupArchiveService  WQMOperationStore            │
 │          WQMFileCatalog  WQMFileAudit  WQMTrashStore           │
+│          WQMDirectorySnapshot                                  │
 │          WQMHousekeeping                                       │
 ├────────────────────────────────────────────────────────────────┤
 │ Access   WQAccess (container query + sandbox extension)        │
@@ -185,6 +187,9 @@ retention allowance. Metadata updates and pruning share a lock.
 
 `WQMScanHistory` stores at most 60 completed scan snapshots and caches the loaded
 history. Unknown measurements and changed device/inode identity break a series.
+The total trend connects adjacent snapshots only when the measured bundle IDs and
+their device/inode pairs match. An entirely unmeasured scan leaves a gap rather
+than connecting the nearest plotted points.
 It adds no background scans or new data access.
 
 `WQMFileCatalog` walks directories through no-follow descriptors with limits of
@@ -194,6 +199,31 @@ unreadable or limited scans are explicitly partial. Backup comparison requires
 complete indexes, excludes manifests, and distinguishes metadata from optional
 streamed SHA-256 content comparison. Exact hashing verifies the file identity
 captured at index time and rejects mutations while reading.
+
+### Directory snapshots (unreleased)
+
+`WQMDirectorySnapshot` turns one `WQMFileCatalog` walk into a metadata-only
+record: total bytes, per-folder byte and file counts, and the largest files.
+Relative paths, sizes and modification times are stored; file contents are never
+read. The in-memory and persisted record keeps up to 8,000 file entries and the
+3,000 largest folders (by bytes) and flags both truncations, while folder
+aggregates still use every file the catalog returned. Capture opens the
+container through the same grant, identity check and long-operation gate as the
+other read-only directory tools, then drops the grant.
+
+`WQMDirectorySnapshotStore` writes one binary plist per app under
+`Application Support/WQManager/DirectorySnapshots`, keeps the newest two records
+per app, and retains at most ten apps by file modification date. Snapshots are
+only saved when the walk completed and the directory index was not truncated.
+
+Comparison requires two complete records with the same non-zero device/inode and
+no truncated folder index. It returns total and per-folder deltas sorted by
+magnitude (500 rows), plus added/removed/resized files (200 rows each) when the
+file list was not truncated. A partial read, a reached entry limit or a changed
+container yields no comparison, so the UI shows "not comparable" rather than a
+half conclusion. The entry point is the "Folders" action on an app's storage
+detail; folder and file rows open Space Lens at that relative path. Growth stays
+a locator, never a deletion rule.
 
 New directory readers use the long-operation gate so they do not release a
 container token during a conflicting mutation. `WQMBackupQueue` is main-thread
@@ -232,12 +262,19 @@ input (and SQLite WAL if present). Device/inode, size, mtime and ctime are check
 before/after each copy and again across all inputs. Links, changing inputs and
 nonempty rollback journals fail. This is a best-effort stable copy, not an atomic
 snapshot of a concurrently running app. SQLite receives only workspace paths.
+The file header (`SQLite format 3` or `bplist00`) selects the inspector before the
+extension, so extensionless databases such as `Envelope Index` and binary plists
+without `.plist` still open as structured files. Loading is two-phase: the banner's
+cancel action sets `cancelled`, polled at every 64 KiB chunk and each file
+boundary; a cancelled or failed load removes its workspace.
 
 Binary/XML plists are limited to 8 MiB; the UI paginates containers at 200 items.
 The database and WAL share a 512 MiB budget. SQLite runs with query-only,
 defensive and untrusted-schema settings; virtual tables are excluded. Queries
 have a 3-second progress deadline, 128 columns, 100 rows and 2 MiB aggregate
 display data per page. Values show at most 4 KiB; BLOBs show their byte count.
+A past-the-end page returns an empty page, which the UI reports as the last page
+instead of showing an impossible row range.
 
 Selected-table CSV uses the same value bounds, neutralizes formula prefixes,
 streams up to 10,000 rows / 16 MiB with a 10-second progress deadline, and removes

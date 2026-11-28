@@ -3,6 +3,52 @@
 #import "WQMAppModel.h"
 static NSUInteger failures;
 static void Check(BOOL ok, NSString *message) { if (!ok) { failures++; fprintf(stderr, "FAIL: %s\n", message.UTF8String); } }
+
+static void CheckTotalContinuity(NSString *root)
+{
+    [WQMScanHistory setStoragePathForTesting:[root stringByAppendingPathComponent:@"totals.plist"]];
+    WQMAppModel *a = [[WQMAppModel alloc] initWithBundleIdentifier:@"com.fixture.a" displayName:@"A" containerPath:root dataSize:100];
+    WQMAppModel *b = [[WQMAppModel alloc] initWithBundleIdentifier:@"com.fixture.b" displayName:@"B" containerPath:root dataSize:1000];
+    a.accessAvailable = a.identityKnown = b.accessAvailable = b.identityKnown = YES;
+    a.containerDevice = b.containerDevice = 1;
+    a.containerInode = 2;
+    b.containerInode = 3;
+    __block NSTimeInterval date = 1;
+    void (^record)(NSArray<WQMAppModel *> *) = ^(NSArray<WQMAppModel *> *apps) {
+        [WQMScanHistory recordApps:apps atDate:[NSDate dateWithTimeIntervalSince1970:date++]];
+    };
+    record(@[a]);
+    a.dataSize = 150;
+    record(@[a]);
+    record(@[b]); // Same count, different measured app.
+    record(@[a, b]);
+    record(@[b, a]); // Input ordering is irrelevant.
+    b.containerInode = 4;
+    record(@[a, b]); // Same app IDs, different inode.
+    b.containerDevice = 2;
+    record(@[a, b]); // Same app IDs and inodes, different device.
+    a.sizeKnown = b.sizeKnown = NO;
+    record(@[a, b]); // An empty measurement must not be bridged.
+    a.sizeKnown = b.sizeKnown = YES;
+    record(@[a, b]);
+    record(@[a, b]);
+    b.containerInode = 0;
+    record(@[a, b]); // Unverifiable identity still has a value, but no comparison.
+    b.containerInode = 4;
+    record(@[a, b]);
+
+    NSArray<NSDictionary *> *totals = [WQMScanHistory totalSamples];
+    NSArray<NSNumber *> *flags = [totals valueForKey:@"ComparableToPrevious"];
+    Check([flags isEqual:@[@NO, @YES, @NO, @NO, @YES, @NO, @NO, @NO, @YES, @NO, @NO]],
+          @"totals connect only consecutive measurements of the same apps and containers");
+    Check([[totals valueForKey:@"AppCount"] isEqual:@[@1, @1, @1, @2, @2, @2, @2, @2, @2, @2, @2]],
+          @"empty scans are omitted; app counts remain available at every plotted point");
+    Check([[totals valueForKey:@"Bytes"] isEqual:@[@100, @150, @1000, @1150, @1150, @1150, @1150, @1150, @1150, @1150, @1150]],
+          @"totals keep the measured values even at a break");
+    [WQMScanHistory setStoragePathForTesting:[root stringByAppendingPathComponent:@"totals.plist"]];
+    Check([[WQMScanHistory totalSamples] isEqual:totals], @"continuity can be rebuilt from the existing stored history");
+}
+
 int main(void) { @autoreleasepool {
     NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     [WQMScanHistory setStoragePathForTesting:[root stringByAppendingPathComponent:@"history.plist"]];
@@ -51,6 +97,7 @@ int main(void) { @autoreleasepool {
     app.sizeKnown = YES;
     [WQMScanHistory recordApps:@[app] atDate:NSDate.date];
     Check([WQMScanHistory samplesForApp:app].count == 1, @"a missing measurement breaks continuity");
+    CheckTotalContinuity(root);
     [NSFileManager.defaultManager removeItemAtPath:root error:nil];
     [WQMScanHistory setStoragePathForTesting:nil];
 } printf("WQM scan history tests: %s\n", failures ? "FAILED" : "passed"); return failures ? 1 : 0; }

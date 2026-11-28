@@ -241,3 +241,8 @@ clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
   "$SOURCE_DIR/WQMAppScanner.m" "$ROOT/tests/WQMAppScannerTests.m" \
   -o "$OUTPUT_DIR/WQMAppScannerTests"
 "$OUTPUT_DIR/WQMAppScannerTests"
+
+clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
+  "$SOURCE_DIR/WQMFileCatalog.m" "$SOURCE_DIR/WQMDirectorySnapshot.m" \
+  "$ROOT/tests/WQMDirectorySnapshotTests.m" -o "$OUTPUT_DIR/WQMDirectorySnapshotTests"
+"$OUTPUT_DIR/WQMDirectorySnapshotTests"

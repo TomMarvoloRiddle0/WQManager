@@ -624,15 +624,50 @@
 "SPACE_NEEDS_SAMPLES" = "等待两次可比较的扫描";
 "SPACE_SAMPLES" = "扫描记录";
 "SPACE_TREND_ACCESSIBILITY" = "占用趋势图，具体时间和大小见下方记录。";
-"SPACE_TOTAL_TREND" = "全部 App 合计占用趋势";
-"SPACE_TOTAL_TREND_ACCESSIBILITY" = "合计占用趋势图。";
+"SPACE_TOTAL_TREND" = "已测 App 占用趋势";
+"SPACE_TOTAL_TREND_ACCESSIBILITY" = "已测 App 合计占用趋势图。";
+"SPACE_TOTAL_TREND_COVERAGE" = "最新数据点包含 %lu 个 App。测量范围或容器变化时，曲线断开。";
 "SPACE_WINDOW_PREVIOUS" = "较上次";
 "SPACE_WINDOW_7D" = "近 7 天";
 "SPACE_WINDOW_30D" = "近 30 天";
 "SPACE_RANKING_7D" = "近 7 天 · 按增长排序";
 "SPACE_RANKING_30D" = "近 30 天 · 按增长排序";
-"SPACE_TOTAL_SUMMARY" = "已知占用 %@ · 合计变化 %@";
+"SPACE_TOTAL_SUMMARY" = "已知占用 %@ · 可比 App 合计变化 %@";
 "SPACE_DETAIL_SUMMARY" = "当前 %@ · 较上次 %@ · 近 7 天 %@";
+
+/* 目录快照（只记录元数据的目录变化定位） */
+"DIR_TITLE" = "目录变化";
+"DIR_SHORT" = "目录";
+"DIR_ROOT" = "全部目录";
+"DIR_SNAPSHOT_SECTION" = "目录记录";
+"DIR_SNAPSHOT_ACTION" = "记录快照";
+"DIR_SNAPSHOT_ACTION_UPDATE" = "更新快照";
+"DIR_SNAPSHOT_ACTION_NOTE" = "只记录相对路径、大小和修改时间";
+"DIR_SNAPSHOT_BUSY" = "正在读取目录元数据…";
+"DIR_SNAPSHOT_OPERATION_BUSY" = "有另一个操作正在进行，完成后再记录目录快照。";
+"DIR_SNAPSHOT_ROW" = "%@ · %lu 个目录 · %lu 个文件";
+"DIR_SNAPSHOT_FOOTER" = "只保存相对路径、文件大小和修改时间，不读取也不保存文件内容。每个 App 保留最近 2 次记录；记录由你手动触发，不会在后台自动采样。";
+"DIR_SNAPSHOT_SINGLE" = "已记录 1 次快照。使用 App 后再记录一次，就能比较目录体积与文件增减。";
+"DIR_NO_SNAPSHOT" = "还没有目录快照。先记录一次，使用 App 后再记录一次，就能看到目录体积和文件增减。";
+"DIR_NO_RESULT" = "这两次记录不可比：目录读取不完整、条目超过上限，或 App 容器已经更换。重新记录一次后再看。";
+"DIR_TOTAL_SUMMARY" = "合计 %@ → %@ · %@ · %lu 个目录变化";
+"DIR_SECTION_TITLE" = "目录体积变化 · 按变化排序";
+"DIR_COMPARE_NOTE" = "目录体积是目录下文件大小的合计。变化只说明空间去向，不是清理建议，也不等于可清理空间。";
+"DIR_EMPTY_CHANGES" = "两次记录之间没有目录体积变化";
+"DIR_DIRECTORY_DETAIL" = "%@ → %@（%@）· %lu → %lu 个文件";
+"DIR_FILES_SECTION" = "文件增减";
+"DIR_FILES_EMPTY" = "没有文件增减";
+"DIR_FILES_TRUNCATED" = "文件条目超过记录上限，只比较目录合计，不列出具体文件增减。";
+"DIR_FILE_COUNTS" = "新增 %lu · 移除 %lu · 调整 %lu";
+"DIR_FILE_ADDED" = "新增 · %@";
+"DIR_FILE_REMOVED" = "移除 · %@";
+"DIR_FILE_RESIZED" = "%@ → %@（%@）";
+"DIR_ALERT_TITLE" = "目录快照";
+"DIR_SNAPSHOT_INCOMPLETE" = "目录读取不完整（权限缺失、读取中断或条目超限），这次不保存。重新打开 App 后再试。";
+"DIR_SNAPSHOT_TOO_MANY_DIRECTORIES" = "目录数量超过记录上限，这次不保存，也不会生成不可靠的比较。";
+"DIR_SNAPSHOT_FAILED" = "目录快照保存失败，请检查可用空间后重试。";
+"DIR_SNAPSHOT_UNKNOWN" = "容器身份未知，无法保证两次记录来自同一个 App。";
+"DIR_SNAPSHOT_UNAVAILABLE" = "当前无法访问这个 App 的容器。";
 "FILE_OPERATION_BUSY" = "请等待当前操作完成后下拉刷新。";
 "FILE_SCAN_CANCELLED" = "已取消，可下拉刷新重试。";
 "FILE_COMPARE_REGULAR_ONLY" = "比较普通文件；不包含空目录、符号链接和特殊文件。";
@@ -717,12 +752,15 @@
 "BATCH_REFRESH_REQUIRED" = "请先刷新应用索引，再重试此项。";
 "BATCH_RESUME" = "继续未完成任务";
 "BATCH_SAVE_FAILED" = "任务记录保存失败";
+"INSPECT_CANCELLED" = "已取消，未保留工作副本。";
 "INSPECT_DB_NOTE" = "工作副本 · 点击表查看结构和数据。每页 100 行；每个值最多显示 4 KB，BLOB 显示大小。";
+"INSPECT_EMPTY" = "这个表没有可显示的行。";
 "INSPECT_EXPORT" = "导出此表 CSV";
 "INSPECT_EXPORT_NOTE" = "CSV 导出上限 10000 行／16 MB；每个值最多 4 KB，BLOB 仅导出大小。达到上限会停止并移除未完成文件。";
 "INSPECT_INTRO" = "只读查看。请先关闭来源 App，再制作工作副本。plist 上限 8 MB；数据库与 WAL 合计上限 512 MB。正在变化或带恢复日志的数据库会停止读取。";
 "INSPECT_LOADING" = "正在读取…";
 "INSPECT_NEXT" = "下一页";
+"INSPECT_NO_MORE" = "已经是最后一页。";
 "INSPECT_OPEN" = "制作只读工作副本";
 "INSPECT_PAGE" = "第 %lu–%lu 行 · 每个值最多 4 KB，BLOB 显示大小。";
 "INSPECT_PLIST" = "属性列表";
@@ -731,6 +769,7 @@
 "INSPECT_READ_ERROR" = "读取失败：文件可能损坏、正在变化或超过查看上限。请关闭来源 App 后重试。查看仅使用工作副本。";
 "INSPECT_ROW" = "第 %lu 行";
 "INSPECT_TABLES" = "数据库表";
+"INSPECT_UNRECOGNIZED" = "格式未识别：既不是可读的 plist，也不是 SQLite 数据库。";
 "INSPECT_TITLE" = "结构化文件";
 
 /* Data export and file audit */

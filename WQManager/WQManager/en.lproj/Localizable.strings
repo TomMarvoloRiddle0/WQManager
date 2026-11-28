@@ -624,15 +624,50 @@
 "SPACE_NEEDS_SAMPLES" = "Waiting for two comparable scans";
 "SPACE_SAMPLES" = "Scan history";
 "SPACE_TREND_ACCESSIBILITY" = "Storage trend chart. Dates and sizes are listed below.";
-"SPACE_TOTAL_TREND" = "Total storage across apps";
-"SPACE_TOTAL_TREND_ACCESSIBILITY" = "Chart of total storage across apps.";
+"SPACE_TOTAL_TREND" = "Storage trend for measured apps";
+"SPACE_TOTAL_TREND_ACCESSIBILITY" = "Chart of total storage for measured apps.";
+"SPACE_TOTAL_TREND_COVERAGE" = "Apps in the latest data point: %lu. The line breaks when the measured apps or their containers change.";
 "SPACE_WINDOW_PREVIOUS" = "Since previous";
 "SPACE_WINDOW_7D" = "Last 7 days";
 "SPACE_WINDOW_30D" = "Last 30 days";
 "SPACE_RANKING_7D" = "Last 7 days · largest growth first";
 "SPACE_RANKING_30D" = "Last 30 days · largest growth first";
-"SPACE_TOTAL_SUMMARY" = "Known total %@ · net change %@";
+"SPACE_TOTAL_SUMMARY" = "Known total %@ · net change for comparable apps %@";
 "SPACE_DETAIL_SUMMARY" = "Now %@ · since previous %@ · last 7 days %@";
+
+/* Directory snapshots (metadata-only folder change locator) */
+"DIR_TITLE" = "Directory changes";
+"DIR_SHORT" = "Folders";
+"DIR_ROOT" = "All folders";
+"DIR_SNAPSHOT_SECTION" = "Directory records";
+"DIR_SNAPSHOT_ACTION" = "Record snapshot";
+"DIR_SNAPSHOT_ACTION_UPDATE" = "Update snapshot";
+"DIR_SNAPSHOT_ACTION_NOTE" = "Saves relative paths, sizes and modification times only";
+"DIR_SNAPSHOT_BUSY" = "Reading directory metadata…";
+"DIR_SNAPSHOT_OPERATION_BUSY" = "Another operation is running. Record a directory snapshot after it finishes.";
+"DIR_SNAPSHOT_ROW" = "%@ · %lu folders · %lu files";
+"DIR_SNAPSHOT_FOOTER" = "Saves relative paths, file sizes and modification times only; file contents are never read or stored. Keeps the last 2 records per app, and only records when you ask — there is no background sampling.";
+"DIR_SNAPSHOT_SINGLE" = "One snapshot recorded. Record another after using the app to compare folder sizes and file changes.";
+"DIR_NO_SNAPSHOT" = "No directory snapshot yet. Record one, use the app, then record again to see folder sizes and file changes.";
+"DIR_NO_RESULT" = "These two records cannot be compared: the directory read was incomplete, an entry limit was reached, or the app container changed. Record again to continue.";
+"DIR_TOTAL_SUMMARY" = "Total %@ → %@ · %@ · %lu folders changed";
+"DIR_SECTION_TITLE" = "Folder size changes · largest change first";
+"DIR_COMPARE_NOTE" = "Folder size is the sum of the files below it. A change shows where space went; it is not a cleanup suggestion and does not mean the space is reclaimable.";
+"DIR_EMPTY_CHANGES" = "No folder size changes between these records";
+"DIR_DIRECTORY_DETAIL" = "%@ → %@ (%@) · %lu → %lu files";
+"DIR_FILES_SECTION" = "Files added or removed";
+"DIR_FILES_EMPTY" = "No files added or removed";
+"DIR_FILES_TRUNCATED" = "The file list exceeded the record limit, so only folder totals are compared and individual files are not listed.";
+"DIR_FILE_COUNTS" = "%lu added · %lu removed · %lu resized";
+"DIR_FILE_ADDED" = "Added · %@";
+"DIR_FILE_REMOVED" = "Removed · %@";
+"DIR_FILE_RESIZED" = "%@ → %@ (%@)";
+"DIR_ALERT_TITLE" = "Directory snapshot";
+"DIR_SNAPSHOT_INCOMPLETE" = "The directory read was incomplete (missing access, interrupted read or entry limit), so nothing was saved. Try again after reopening the app.";
+"DIR_SNAPSHOT_TOO_MANY_DIRECTORIES" = "There are more folders than the record limit, so nothing was saved and no unreliable comparison was created.";
+"DIR_SNAPSHOT_FAILED" = "The directory snapshot could not be saved. Check free space and try again.";
+"DIR_SNAPSHOT_UNKNOWN" = "The container identity is unknown, so two records cannot be proven to come from the same app.";
+"DIR_SNAPSHOT_UNAVAILABLE" = "This app's container is not accessible right now.";
 "FILE_OPERATION_BUSY" = "Wait for the current operation, then pull to refresh.";
 "FILE_SCAN_CANCELLED" = "Cancelled. Pull to refresh to try again.";
 "FILE_COMPARE_REGULAR_ONLY" = "Compares regular files; excludes empty directories, symbolic links and special files.";
@@ -717,12 +752,15 @@
 "BATCH_REFRESH_REQUIRED" = "Refresh the app index before retrying this job.";
 "BATCH_RESUME" = "Resume unfinished jobs";
 "BATCH_SAVE_FAILED" = "Could not save job state";
+"INSPECT_CANCELLED" = "Cancelled. No working copy was kept.";
 "INSPECT_DB_NOTE" = "Working copy · Select a table for its structure and data. 100 rows per page; text up to 4 KB per value; BLOBs show their size.";
+"INSPECT_EMPTY" = "This table has no rows to show.";
 "INSPECT_EXPORT" = "Export this table as CSV";
 "INSPECT_EXPORT_NOTE" = "CSV export limit: 10000 rows / 16 MB; text up to 4 KB per value; BLOBs export their size. Exceeding a limit removes the unfinished export.";
 "INSPECT_INTRO" = "Read-only inspection. Close the source app before making a working copy. Plist limit: 8 MB. Database plus WAL limit: 512 MB. Changing files and databases with a recovery journal stop the read.";
 "INSPECT_LOADING" = "Reading…";
 "INSPECT_NEXT" = "Next page";
+"INSPECT_NO_MORE" = "This is the last page.";
 "INSPECT_OPEN" = "Make read-only working copy";
 "INSPECT_PAGE" = "Rows %lu–%lu · Text up to 4 KB per value; BLOBs show their size.";
 "INSPECT_PLIST" = "Property list";
@@ -731,6 +769,7 @@
 "INSPECT_READ_ERROR" = "Read failed: the file may be damaged, changing, or above the inspection limit. Close the source app and try again. Inspection uses a working copy.";
 "INSPECT_ROW" = "Row %lu";
 "INSPECT_TABLES" = "Database tables";
+"INSPECT_UNRECOGNIZED" = "Format not recognised: this is neither a readable plist nor a SQLite database.";
 "INSPECT_TITLE" = "Structured file";
 
 /* Data export and file audit */

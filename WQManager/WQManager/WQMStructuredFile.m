@@ -4,11 +4,24 @@
 #import <sqlite3.h>
 
 static const unsigned long long kWQMDatabaseLimit = 512ULL * 1024 * 1024;
+static const unsigned long long kWQMPropertyListLimit = 8ULL * 1024 * 1024;
 static const NSUInteger kWQMPageSize = 100;
+
 static NSError *WQMInspectError(NSInteger code)
 {
-    return [NSError errorWithDomain:@"WQMStructuredFile" code:code userInfo:@{NSLocalizedDescriptionKey:
-        WQML(@"INSPECT_READ_ERROR", @"读取失败：文件可能损坏、正在变化或超过查看上限。请关闭来源 App 后重试。查看仅使用工作副本。") }];
+    NSString *message;
+    switch (code) {
+        case 5:
+            message = WQML(@"INSPECT_CANCELLED", @"已取消，未保留工作副本。");
+            break;
+        case 6:
+            message = WQML(@"INSPECT_UNRECOGNIZED", @"格式未识别：既不是可读的 plist，也不是 SQLite 数据库。");
+            break;
+        default:
+            message = WQML(@"INSPECT_READ_ERROR", @"读取失败：文件可能损坏、正在变化或超过查看上限。请关闭来源 App 后重试。查看仅使用工作副本。");
+            break;
+    }
+    return [NSError errorWithDomain:@"WQMStructuredFile" code:code userInfo:@{NSLocalizedDescriptionKey:message}];
 }
 static NSString *WQMQuoteIdentifier(NSString *value) { return [NSString stringWithFormat:@"\"%@\"", [value stringByReplacingOccurrencesOfString:@"\"" withString:@"\"\""]]; }
 static BOOL WQMStableStat(const struct stat *a, const struct stat *b)
@@ -17,7 +30,30 @@ static BOOL WQMStableStat(const struct stat *a, const struct stat *b)
         a->st_mtimespec.tv_sec == b->st_mtimespec.tv_sec && a->st_mtimespec.tv_nsec == b->st_mtimespec.tv_nsec &&
         a->st_ctimespec.tv_sec == b->st_ctimespec.tv_sec && a->st_ctimespec.tv_nsec == b->st_ctimespec.tv_nsec;
 }
-static BOOL WQMCopySnapshotFile(int parent, NSString *name, NSString *destination, struct stat *before, BOOL *present, unsigned long long *budget)
+static const uint8_t kWQMSQLiteHeader[16] = {'S','Q','L','i','t','e',' ','f','o','r','m','a','t',' ','3','\0'};
+static const uint8_t kWQMBinaryPlistHeader[8] = {'b','p','l','i','s','t','0','0'};
+
+/// Reads only the first bytes of the source. Falls back to the extension when
+/// the header is inconclusive (an XML plist has no distinct magic).
+static WQMStructuredKind WQMDetectKind(NSString *path)
+{
+    NSString *extension = path.pathExtension.lowercaseString;
+    BOOL plistExtension = [extension isEqual:@"plist"];
+    BOOL databaseExtension = [@[@"db", @"sqlite", @"sqlite3", @"sqlitedb"] containsObject:extension];
+    int parent = WQOpenDirectoryNoLinks(path.stringByDeletingLastPathComponent);
+    if (parent < 0) return plistExtension ? WQMStructuredKindPropertyList : databaseExtension ? WQMStructuredKindDatabase : WQMStructuredKindUnknown;
+    uint8_t head[sizeof(kWQMSQLiteHeader)] = {0};
+    int fd = WQOpenRegularAt(parent, path.lastPathComponent.fileSystemRepresentation, O_RDONLY, 0);
+    close(parent);
+    if (fd < 0) return plistExtension ? WQMStructuredKindPropertyList : databaseExtension ? WQMStructuredKindDatabase : WQMStructuredKindUnknown;
+    ssize_t count = read(fd, head, sizeof(head));
+    close(fd);
+    if (count >= (ssize_t)sizeof(kWQMSQLiteHeader) && !memcmp(head, kWQMSQLiteHeader, sizeof(kWQMSQLiteHeader))) return WQMStructuredKindDatabase;
+    if (count >= (ssize_t)sizeof(kWQMBinaryPlistHeader) && !memcmp(head, kWQMBinaryPlistHeader, sizeof(kWQMBinaryPlistHeader))) return WQMStructuredKindPropertyList;
+    if (plistExtension) return WQMStructuredKindPropertyList;
+    return databaseExtension ? WQMStructuredKindDatabase : WQMStructuredKindUnknown;
+}
+static BOOL WQMCopySnapshotFile(int parent, NSString *name, NSString *destination, struct stat *before, BOOL *present, unsigned long long *budget, WQMStructuredFile *owner)
 {
     if (fstatat(parent, name.fileSystemRepresentation, before, AT_SYMLINK_NOFOLLOW) != 0) { *present = NO; return errno == ENOENT; }
     *present = YES;
@@ -31,6 +67,7 @@ static BOOL WQMCopySnapshotFile(int parent, NSString *name, NSString *destinatio
     unsigned long long bytes = 0;
     uint8_t buffer[64 * 1024];
     while (ok) {
+        if (owner.cancelled) { ok = NO; break; }
         ssize_t count = read(input, buffer, sizeof(buffer));
         if (count < 0 && errno == EINTR) continue;
         if (count < 0) { ok = NO; break; }
@@ -67,25 +104,40 @@ static NSString *WQMColumnText(sqlite3_stmt *statement, int column)
 }
 static int WQMInspectProgress(void *context);
 @implementation WQMStructuredFile {
+    NSString *_path;
     sqlite3 *_database;
     CFAbsoluteTime _deadline;
+    BOOL _loaded;
 }
-- (instancetype)initWithPath:(NSString *)path error:(NSError **)error
++ (WQMStructuredKind)kindForPath:(NSString *)path
+{
+    return path.length ? WQMDetectKind(path) : WQMStructuredKindUnknown;
+}
+- (instancetype)initWithPath:(NSString *)path
 {
     if (!(self = [super init])) return nil;
+    _path = [path copy];
     _tables = @[];
+    return self;
+}
+- (BOOL)loadWithError:(NSError **)error
+{
+    if (_loaded) return YES;
+    if (self.cancelled) { if (error) *error = WQMInspectError(5); return NO; }
+    WQMStructuredKind kind = WQMDetectKind(_path);
+    if (kind == WQMStructuredKindUnknown) { if (error) *error = WQMInspectError(6); return NO; }
+    BOOL plist = kind == WQMStructuredKindPropertyList;
     _workspace = [NSTemporaryDirectory() stringByAppendingPathComponent:[@"WQMInspect-" stringByAppendingString:NSUUID.UUID.UUIDString]];
     BOOL ok = [NSFileManager.defaultManager createDirectoryAtPath:_workspace withIntermediateDirectories:NO attributes:@{NSFilePosixPermissions:@0700} error:nil];
-    int parent = WQOpenDirectoryNoLinks(path.stringByDeletingLastPathComponent);
-    BOOL plist = [path.pathExtension.lowercaseString isEqual:@"plist"];
-    unsigned long long budget = plist ? 8ULL * 1024 * 1024 : kWQMDatabaseLimit;
-    NSArray *names = plist ? @[path.lastPathComponent] : @[path.lastPathComponent, [path.lastPathComponent stringByAppendingString:@"-wal"], [path.lastPathComponent stringByAppendingString:@"-journal"]];
+    int parent = WQOpenDirectoryNoLinks(_path.stringByDeletingLastPathComponent);
+    unsigned long long budget = plist ? kWQMPropertyListLimit : kWQMDatabaseLimit;
+    NSArray *names = plist ? @[_path.lastPathComponent] : @[_path.lastPathComponent, [_path.lastPathComponent stringByAppendingString:@"-wal"], [_path.lastPathComponent stringByAppendingString:@"-journal"]];
     struct stat before[3] = {0}; BOOL present[3] = {NO};
     if (parent < 0) ok = NO;
-    for (NSUInteger index = 0; ok && index < names.count; index++) {
+    for (NSUInteger index = 0; ok && !self.cancelled && index < names.count; index++) {
         NSString *name = names[index];
         NSString *target = [_workspace stringByAppendingPathComponent:index == 0 ? @"content" : index == 1 ? @"content-wal" : @"content-journal"];
-        ok = WQMCopySnapshotFile(parent, name, target, &before[index], &present[index], &budget);
+        ok = WQMCopySnapshotFile(parent, name, target, &before[index], &present[index], &budget, self);
         if (index == 0 && !present[index]) ok = NO;
         // A rollback journal needs a writable source recovery; never infer consistency.
         if (index == 2 && present[index] && before[index].st_size > 0) ok = NO;
@@ -97,11 +149,11 @@ static int WQMInspectProgress(void *context);
     }
     if (parent >= 0) close(parent);
     NSString *content = [_workspace stringByAppendingPathComponent:@"content"];
-    if (ok && plist) {
+    if (ok && !self.cancelled && plist) {
         NSData *data = [NSData dataWithContentsOfFile:content options:0 error:nil];
         _propertyList = data ? [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:NULL error:nil] : nil;
         ok = _propertyList != nil;
-    } else if (ok) {
+    } else if (ok && !self.cancelled) {
         // SQLite opens only the private copy, including copied WAL. It may rebuild
         // SHM/checkpoint here; source paths are never passed to SQLite.
         ok = sqlite3_open_v2(content.fileSystemRepresentation, &_database, SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOMUTEX, NULL) == SQLITE_OK;
@@ -126,10 +178,24 @@ static int WQMInspectProgress(void *context);
                 if (tables.count > 1000) { ok = NO; break; }
             }
             if (status != SQLITE_DONE) ok = NO;
-            sqlite3_finalize(statement); _tables = tables;
+            sqlite3_finalize(statement); _tables = tables.copy;
         }
     }
-    if (!ok) { if (error) *error = WQMInspectError(1); return nil; }
+    if (ok && self.cancelled) ok = NO;
+    if (!ok) {
+        if (_database) { sqlite3_close(_database); _database = NULL; }
+        if (_workspace) [NSFileManager.defaultManager removeItemAtPath:_workspace error:nil];
+        _workspace = nil; _propertyList = nil; _tables = @[];
+        if (error) *error = WQMInspectError(self.cancelled ? 5 : (kind == WQMStructuredKindUnknown ? 6 : 1));
+        return NO;
+    }
+    _loaded = YES;
+    return YES;
+}
+- (instancetype)initWithPath:(NSString *)path error:(NSError **)error
+{
+    if (!(self = [self initWithPath:path])) return nil;
+    if (![self loadWithError:error]) return nil;
     return self;
 }
 - (BOOL)shouldInterrupt { return self.cancelled || CFAbsoluteTimeGetCurrent() > _deadline; }
@@ -140,10 +206,11 @@ static int WQMInspectProgress(void *context);
 }
 - (sqlite3_stmt *)statementForTable:(NSString *)table offset:(NSUInteger)offset limit:(NSUInteger)limit
 {
+    if (!_loaded || self.cancelled) return NULL;
     _deadline = CFAbsoluteTimeGetCurrent() + 3;
     BOOL known = NO;
     for (NSDictionary *entry in _tables) if ([entry[@"Name"] isEqual:table]) known = YES;
-    if (!known || self.cancelled || offset > 10000000) return NULL;
+    if (!known || offset > 10000000) return NULL;
     NSString *sql = [NSString stringWithFormat:@"SELECT * FROM %@ LIMIT %lu OFFSET %lu", WQMQuoteIdentifier(table), (unsigned long)limit, (unsigned long)offset];
     sqlite3_stmt *statement = NULL;
     if (sqlite3_prepare_v2(_database, sql.UTF8String, -1, &statement, NULL) != SQLITE_OK) return NULL;
@@ -167,7 +234,7 @@ static int WQMInspectProgress(void *context);
     }
     BOOL ok = !self.cancelled && status == SQLITE_DONE;
     sqlite3_finalize(statement);
-    if (!ok) { if (error) *error = WQMInspectError(3); return nil; }
+    if (!ok) { if (error) *error = WQMInspectError(self.cancelled ? 5 : 3); return nil; }
     return rows;
 }
 - (NSURL *)exportTable:(NSString *)table error:(NSError **)error
@@ -201,7 +268,7 @@ static int WQMInspectProgress(void *context);
     } @catch (__unused NSException *exception) { ok = NO; }
     [handle closeFile]; sqlite3_finalize(statement);
     ok = ok && !self.cancelled && status == SQLITE_DONE;
-    if (!ok) { [NSFileManager.defaultManager removeItemAtPath:path error:nil]; if (error) *error = WQMInspectError(4); return nil; }
+    if (!ok) { [NSFileManager.defaultManager removeItemAtPath:path error:nil]; if (error) *error = WQMInspectError(self.cancelled ? 5 : 4); return nil; }
     return [NSURL fileURLWithPath:path];
 }
 @end

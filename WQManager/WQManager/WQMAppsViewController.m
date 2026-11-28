@@ -1,4 +1,5 @@
 #import "WQMStorageChangesViewController.h"
+#import "WQMDirectoryChangesViewController.h"
 #import "WQMBackupQueueViewController.h"
 #import "WQMBackupSelectionViewController.h"
 #import "WQMFilesViewController.h"
@@ -535,14 +536,15 @@ static WQMAppSizeFilter WQMAppSizeFilterForModel(WQMAppModel *app)
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
-        if ([@[@"sqlite", @"plist", @"text", @"image"] containsObject:feature]) {
-            NSDictionary *names = @{@"sqlite":@"inspection.sqlite", @"plist":@"inspection.plist", @"text":@"large.txt", @"image":@"large.png"};
+        if ([@[@"sqlite", @"sqlitedb", @"plist", @"text", @"image"] containsObject:feature]) {
+            NSDictionary *names = @{@"sqlite":@"inspection.sqlite", @"sqlitedb":@"inspection-database", @"plist":@"inspection.plist", @"text":@"large.txt", @"image":@"large.png"};
             NSString *path = [[app.containerPath stringByAppendingPathComponent:@"Documents"] stringByAppendingPathComponent:names[feature]];
             [self.navigationController pushViewController:[[WQMFilePreviewViewController alloc] initWithFilePath:path name:nil] animated:NO];
         }
         else if ([feature isEqual:@"diagnostics"]) [self.navigationController pushViewController:[[WQMAccessViewController alloc] initWithApp:app] animated:NO];
         else if ([feature isEqual:@"history"]) [self showStorageChanges];
         else if ([feature isEqual:@"trend"]) [self.navigationController pushViewController:[[WQMStorageChangesViewController alloc] initWithApp:app] animated:NO];
+        else if ([feature isEqual:@"directory"]) [self.navigationController pushViewController:[[WQMDirectoryChangesViewController alloc] initWithApp:app] animated:NO];
         else if ([feature isEqual:@"batch"]) [self showBackupQueue];
         else if ([feature isEqual:@"files"]) [self.navigationController pushViewController:[[WQMFilesViewController alloc] initWithApp:app] animated:NO];
         else if ([feature isEqual:@"export"]) [self.navigationController pushViewController:[[WQMExportCenterViewController alloc] initWithApp:app] animated:NO];

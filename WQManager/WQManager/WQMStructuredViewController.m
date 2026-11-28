@@ -6,12 +6,12 @@
 
 @implementation WQMStructuredViewController {
     NSString *_path, *_table, *_status;
-    WQMStructuredFile *_file;
+    WQMStructuredFile *_file, *_pendingFile;
     id _node;
     NSArray *_keys, *_rows;
     NSUInteger _offset, _generation, _treeOffset;
     dispatch_queue_t _worker;
-    BOOL _loading, _ownsFile;
+    BOOL _loading, _ownsFile, _noMore;
 }
 - (instancetype)initWithPath:(NSString *)path
 {
@@ -42,6 +42,7 @@
     [super viewWillDisappear:animated];
     if (self.isMovingFromParentViewController || self.parentViewController.isMovingFromParentViewController) {
         _generation++;
+        _pendingFile.cancelled = YES;
         if (_ownsFile) _file.cancelled = YES;
     }
 }
@@ -58,22 +59,33 @@
     UIAlertController *confirm = [UIAlertController alertControllerWithTitle:WQML(@"INSPECT_OPEN", @"制作只读工作副本") message:_status preferredStyle:UIAlertControllerStyleAlert];
     [confirm addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel handler:nil]];
     [confirm addAction:[UIAlertAction actionWithTitle:WQML(@"CONTINUE", @"继续") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-        if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"INSPECT_OPEN", @"制作只读工作副本") status:nil cancelHandler:nil]) return;
+        WQMStructuredFile *pending = [[WQMStructuredFile alloc] initWithPath:self->_path];
+        __weak WQMStructuredFile *weakPending = pending;
+        if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"INSPECT_OPEN", @"制作只读工作副本") status:nil cancelHandler:^{
+            weakPending.cancelled = YES;
+        }]) return;
+        self->_pendingFile = pending;
         self->_loading = YES;
         NSUInteger generation = ++self->_generation;
-        NSString *path = self->_path;
         [self.tableView reloadData];
         __weak typeof(self) weakSelf = self;
         dispatch_async(self->_worker, ^{
-            NSError *error;
-            WQMStructuredFile *file = [[WQMStructuredFile alloc] initWithPath:path error:&error];
+            NSError *error = nil;
+            BOOL loaded = [pending loadWithError:&error];
             dispatch_async(dispatch_get_main_queue(), ^{
                 [WQMLongOperationBanner.shared hide];
                 __strong typeof(weakSelf) self = weakSelf;
                 if (!self || generation != self->_generation) return;
-                self->_loading = NO; self->_file = file;
-                self->_status = error.localizedDescription ?: WQML(@"INSPECT_DB_NOTE", @"工作副本 · 点击表查看结构和数据。每页 100 行；每个值最多显示 4 KB，BLOB 显示大小。");
-                if (file.propertyList) { self->_node = file.propertyList; [self prepareKeys]; }
+                self->_loading = NO; self->_pendingFile = nil;
+                if (!loaded || pending.cancelled) {
+                    // A cancel that lands just after the copy finishes still wins:
+                    // the user asked to stop, so no workspace is kept.
+                    self->_status = pending.cancelled ? WQML(@"INSPECT_CANCELLED", @"已取消，未保留工作副本。") : (error.localizedDescription ?: WQML(@"INSPECT_READ_ERROR", @"读取失败：文件可能损坏、正在变化或超过查看上限。请关闭来源 App 后重试。查看仅使用工作副本。"));
+                } else {
+                    self->_file = pending;
+                    self->_status = WQML(@"INSPECT_DB_NOTE", @"工作副本 · 点击表查看结构和数据。每页 100 行；每个值最多显示 4 KB，BLOB 显示大小。");
+                    if (pending.propertyList) { self->_node = pending.propertyList; [self prepareKeys]; }
+                }
                 [self.tableView reloadData];
             });
         });
@@ -93,8 +105,15 @@
             __strong typeof(weakSelf) self = weakSelf;
             if (!self || generation != self->_generation) return;
             self->_loading = NO;
-            if (rows) { self->_offset = offset; self->_rows = rows; }
-            self->_status = error.localizedDescription ?: [NSString stringWithFormat:WQML(@"INSPECT_PAGE", @"第 %lu–%lu 行 · 每个值最多 4 KB，BLOB 显示大小。"), (unsigned long)(offset + (rows.count ? 1 : 0)), (unsigned long)(offset + rows.count)];
+            if (!rows) {
+                self->_status = error.localizedDescription ?: WQML(@"INSPECT_READ_ERROR", @"读取失败：文件可能损坏、正在变化或超过查看上限。请关闭来源 App 后重试。查看仅使用工作副本。");
+            } else if (rows.count == 0 && offset > 0) {
+                self->_noMore = YES;
+                self->_status = WQML(@"INSPECT_NO_MORE", @"已经是最后一页。");
+            } else {
+                self->_offset = offset; self->_rows = rows; self->_noMore = rows.count < 100;
+                self->_status = rows.count == 0 ? WQML(@"INSPECT_EMPTY", @"这个表没有可显示的行。") : [NSString stringWithFormat:WQML(@"INSPECT_PAGE", @"第 %lu–%lu 行 · 每个值最多 4 KB，BLOB 显示大小。"), (unsigned long)(offset + 1), (unsigned long)(offset + rows.count)];
+            }
             [self.tableView reloadData];
         });
     });
@@ -167,7 +186,7 @@
         content.text = _table ? @[WQML(@"INSPECT_PREVIOUS", @"上一页"), WQML(@"INSPECT_NEXT", @"下一页"), WQML(@"INSPECT_EXPORT", @"导出此表 CSV")][indexPath.row] : _node ? @[WQML(@"INSPECT_PREVIOUS", @"上一页"), WQML(@"INSPECT_NEXT", @"下一页")][indexPath.row] : WQML(@"INSPECT_OPEN", @"制作只读工作副本");
         content.textProperties.color = WQMTheme.accentColor;
         if ((_table || _node) && indexPath.row == 0 && (_table ? !_offset : !_treeOffset)) cell.userInteractionEnabled = NO;
-        if ((_table || _node) && indexPath.row == 1 && (_table ? _rows.count < 100 || _offset >= 10000000 : _treeOffset + 200 >= self.nodeCount)) cell.userInteractionEnabled = NO;
+        if ((_table || _node) && indexPath.row == 1 && (_table ? _noMore || _rows.count < 100 || _offset >= 10000000 : _treeOffset + 200 >= self.nodeCount)) cell.userInteractionEnabled = NO;
     } else if (_node) {
         NSUInteger index = _treeOffset + indexPath.row; id value = [self valueAt:index];
         content.text = _keys ? _keys[index] : [NSString stringWithFormat:@"%lu", (unsigned long)index];

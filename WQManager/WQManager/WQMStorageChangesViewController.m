@@ -2,6 +2,7 @@
 #import "WQMScanHistory.h"
 #import "WQMAppModel.h"
 #import "WQMSpaceLensViewController.h"
+#import "WQMDirectoryChangesViewController.h"
 #import "WQMLanguageManager.h"
 #import "WQMTheme.h"
 
@@ -21,15 +22,24 @@ typedef NS_ENUM(NSInteger, WQMStorageWindow) {
     double minimum = DBL_MAX, maximum = 0;
     for (NSDictionary *sample in self.samples) { double value = [sample[@"Bytes"] doubleValue]; minimum = MIN(minimum, value); maximum = MAX(maximum, value); }
     UIBezierPath *line = [UIBezierPath bezierPath];
+    UIBezierPath *markers = [UIBezierPath bezierPath];
     NSTimeInterval start = [self.samples.firstObject[@"Date"] timeIntervalSince1970];
     NSTimeInterval duration = [self.samples.lastObject[@"Date"] timeIntervalSince1970] - start;
     for (NSUInteger i = 0; i < self.samples.count; i++) {
         double fraction = duration > 0 ? ([self.samples[i][@"Date"] timeIntervalSince1970] - start) / duration : (double)i / (self.samples.count - 1);
         double y = maximum > minimum ? ([self.samples[i][@"Bytes"] doubleValue] - minimum) / (maximum - minimum) : 0.5;
         CGPoint point = CGPointMake(20 + fraction * (rect.size.width - 40), rect.size.height - 24 - y * (rect.size.height - 48));
-        if (!i) [line moveToPoint:point]; else [line addLineToPoint:point];
+        NSNumber *comparable = self.samples[i][@"ComparableToPrevious"];
+        BOOL startsSegment = i == 0 || (comparable && !comparable.boolValue);
+        if (startsSegment) [line moveToPoint:point];
+        else [line addLineToPoint:point];
+        BOOL nextConnects = i + 1 < self.samples.count && [self.samples[i + 1][@"ComparableToPrevious"] boolValue];
+        if (comparable && startsSegment && !nextConnects) {
+            [markers appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(point.x - 3, point.y - 3, 6, 6)]];
+        }
     }
     [WQMTheme.textPrimaryColor setStroke]; line.lineWidth = 2; line.lineJoinStyle = kCGLineJoinRound; [line stroke];
+    [WQMTheme.textPrimaryColor setFill]; [markers fill];
 }
 @end
 
@@ -69,10 +79,35 @@ typedef NS_ENUM(NSInteger, WQMStorageWindow) {
     if (self.selectedApp) {
         self.samples = [[[WQMScanHistory samplesForApp:self.selectedApp] reverseObjectEnumerator] allObjects];
         [self configureDetailHeader];
-        self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:WQML(@"LENS_TITLE", @"空间透镜") style:UIBarButtonItemStylePlain target:self action:@selector(openLens)];
+        UIBarButtonItem *lens = [[UIBarButtonItem alloc] initWithTitle:WQML(@"LENS_TITLE", @"空间透镜")
+                                                                 style:UIBarButtonItemStylePlain
+                                                                target:self
+                                                                action:@selector(openLens)];
+        UIBarButtonItem *directories = [[UIBarButtonItem alloc] initWithTitle:WQML(@"DIR_SHORT", @"目录")
+                                                                       style:UIBarButtonItemStylePlain
+                                                                      target:self
+                                                                      action:@selector(openDirectories)];
+        directories.accessibilityIdentifier = @"storage.detail.directories";
+        self.navigationItem.rightBarButtonItems = @[lens, directories];
     } else {
         [self configureWindowHeader];
         [self reloadRanking];
+    }
+}
+
+- (void)viewDidLayoutSubviews
+{
+    [super viewDidLayoutSubviews];
+    if (self.selectedApp) return;
+    UIView *header = self.tableView.tableHeaderView;
+    CGFloat width = self.tableView.bounds.size.width;
+    if (!header || width <= 0) return;
+    CGSize size = [header systemLayoutSizeFittingSize:CGSizeMake(width, UILayoutFittingCompressedSize.height)
+                       withHorizontalFittingPriority:UILayoutPriorityRequired
+                             verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+    if (header.frame.size.width != width || header.frame.size.height != ceil(size.height)) {
+        header.frame = CGRectMake(0, 0, width, ceil(size.height));
+        self.tableView.tableHeaderView = header;
     }
 }
 
@@ -91,17 +126,28 @@ typedef NS_ENUM(NSInteger, WQMStorageWindow) {
     NSArray<NSDictionary *> *totals = [WQMScanHistory totalSamples];
     if (totals.count >= 2) {
         UILabel *caption = [UILabel new];
-        caption.text = WQML(@"SPACE_TOTAL_TREND", @"全部 App 合计占用趋势");
+        caption.text = WQML(@"SPACE_TOTAL_TREND", @"已测 App 占用趋势");
         caption.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+        caption.adjustsFontForContentSizeCategory = YES;
         caption.textColor = WQMTheme.textSecondaryColor;
+        caption.numberOfLines = 0;
         [views addObject:caption];
         WQMStorageTrendView *chart = [[WQMStorageTrendView alloc] init];
         chart.samples = totals;
         chart.backgroundColor = UIColor.clearColor;
         chart.isAccessibilityElement = YES;
-        chart.accessibilityLabel = WQML(@"SPACE_TOTAL_TREND_ACCESSIBILITY", @"合计占用趋势图。");
+        chart.accessibilityLabel = WQML(@"SPACE_TOTAL_TREND_ACCESSIBILITY", @"已测 App 合计占用趋势图。");
         [chart.heightAnchor constraintEqualToConstant:120].active = YES;
         [views addObject:chart];
+        UILabel *coverage = [UILabel new];
+        coverage.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+        coverage.adjustsFontForContentSizeCategory = YES;
+        coverage.textColor = WQMTheme.textSecondaryColor;
+        coverage.numberOfLines = 0;
+        coverage.accessibilityIdentifier = @"storage.total.coverage";
+        coverage.text = [NSString stringWithFormat:WQML(@"SPACE_TOTAL_TREND_COVERAGE", @"最新数据点包含 %lu 个 App。测量范围或容器变化时，曲线断开。"),
+                         (unsigned long)[totals.lastObject[@"AppCount"] unsignedIntegerValue]];
+        [views addObject:coverage];
     }
     [views addObject:control];
     [control.heightAnchor constraintEqualToConstant:32].active = YES;
@@ -111,7 +157,7 @@ typedef NS_ENUM(NSInteger, WQMStorageWindow) {
     header.spacing = 8;
     header.layoutMarginsRelativeArrangement = YES;
     header.layoutMargins = UIEdgeInsetsMake(12, 16, 12, 16);
-    header.frame = CGRectMake(0, 0, self.tableView.bounds.size.width, totals.count >= 2 ? 211 : 56);
+    header.frame = CGRectMake(0, 0, self.tableView.bounds.size.width, 56);
     header.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     self.tableView.tableHeaderView = header;
 }
@@ -125,7 +171,7 @@ typedef NS_ENUM(NSInteger, WQMStorageWindow) {
     summary.accessibilityIdentifier = @"storage.detail.summary";
 
     NSString *current = self.samples.count
-        ? WQMFormatBytes([self.samples.lastObject[@"Bytes"] unsignedLongLongValue])
+        ? WQMFormatBytes([self.samples.firstObject[@"Bytes"] unsignedLongLongValue])
         : WQML(@"SPACE_NEEDS_SAMPLES", @"等待两次可比较的扫描");
     summary.text = [NSString stringWithFormat:WQML(@"SPACE_DETAIL_SUMMARY", @"当前 %@ · 较上次 %@ · 近 7 天 %@"),
                     current, [self changeTextForDays:0], [self changeTextForDays:7]];
@@ -199,6 +245,12 @@ typedef NS_ENUM(NSInteger, WQMStorageWindow) {
 
 - (void)openLens { [self.navigationController pushViewController:[[WQMSpaceLensViewController alloc] initWithApp:self.selectedApp] animated:YES]; }
 
+- (void)openDirectories
+{
+    if (!self.selectedApp) return;
+    [self.navigationController pushViewController:[[WQMDirectoryChangesViewController alloc] initWithApp:self.selectedApp] animated:YES];
+}
+
 - (NSString *)signedBytes:(long long)bytes
 {
     if (!bytes) return @"0 B";
@@ -224,7 +276,7 @@ typedef NS_ENUM(NSInteger, WQMStorageWindow) {
 {
     if (self.selectedApp) return WQML(@"SPACE_HISTORY_FOOTER", @"仅记录扫描时测得的大小，保留最近 60 次扫描。首次记录、缺失测量或容器更换后重新累计；变化不等同于可清理空间。");
     NSString *change = self.hasTotalDelta ? [self signedBytes:self.totalDelta] : @"—";
-    NSString *summary = [NSString stringWithFormat:WQML(@"SPACE_TOTAL_SUMMARY", @"已知占用 %@ · 合计变化 %@"),
+    NSString *summary = [NSString stringWithFormat:WQML(@"SPACE_TOTAL_SUMMARY", @"已知占用 %@ · 可比 App 合计变化 %@"),
                          WQMFormatBytes(self.knownBytes), change];
     return [summary stringByAppendingFormat:@"\n%@",
             WQML(@"SPACE_HISTORY_FOOTER", @"仅记录扫描时测得的大小，保留最近 60 次扫描。首次记录、缺失测量或容器更换后重新累计；变化不等同于可清理空间。")];

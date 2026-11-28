@@ -1,23 +1,47 @@
 #!/usr/bin/env python3
 """Prepare only synthetic UI fixture files in the installed simulator app."""
 import plistlib
+import shutil
 import sqlite3
 import subprocess
 import sys
 import struct
 import zlib
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 udid = sys.argv[1] if len(sys.argv) > 1 else 'booted'
 container = subprocess.check_output(['xcrun', 'simctl', 'get_app_container', udid, 'mumu.pduola.WQManager', 'data'], text=True).strip()
 root = Path(container) / 'tmp/WQMContainerFixture/Documents'
 root.mkdir(parents=True, exist_ok=True)
+# The directory snapshot UI test appends to this file between captures.
+cache = root.parent / 'Library/Caches/fixture-cache.bin'
+cache.parent.mkdir(parents=True, exist_ok=True)
+cache.touch(exist_ok=True)
+# Seed distinct history before the first launch. Normal fixture scans then append
+# the current size, so the newest and oldest samples cannot accidentally match.
+history = Path(container) / 'Library/Application Support/WQManager/ScanHistory.plist'
+if not history.exists():
+    history.parent.mkdir(parents=True, exist_ok=True)
+    identity = root.parent.stat()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    rows = [{'Date': now - timedelta(hours=hours), 'Apps': apps} for hours, apps in (
+        (3, {'com.apple.mobileslideshow': {'Bytes': 8_000_000_000, 'Device': 1, 'Inode': 1}}),
+        (2, {'com.tencent.xin': {'Bytes': 12_000_000_000, 'Device': identity.st_dev, 'Inode': identity.st_ino}}),
+    )]
+    with history.open('xb') as file:
+        plistlib.dump(rows, file, fmt=plistlib.FMT_BINARY)
 # Reuse a fixture rather than touching any app-managed or imported user data.
 path = root / 'inspection.sqlite'
 if not path.exists():
     with sqlite3.connect(path) as database:
         database.execute('CREATE TABLE messages (id INTEGER PRIMARY KEY, text TEXT, attachment BLOB)')
         database.executemany('INSERT INTO messages VALUES (?, ?, ?)', [(index, f'Fixture row {index} · 中文', b'fixture') for index in range(1, 206)])
+# Extensionless copy exercises header detection (`SQLite format 3`), like Mail's
+# `Envelope Index`. A copy keeps the extension-based and header paths separate.
+extensionless = root / 'inspection-database'
+if not extensionless.exists():
+    shutil.copyfile(path, extensionless)
 with (root / 'inspection.plist').open('wb') as file:
     plistlib.dump({'nested': {'theme': 'dark', 'enabled': True}, 'items': ['one', 'two']}, file, fmt=plistlib.FMT_BINARY)
 (root / 'large.txt').write_text(('Synthetic preview line\n' * 100000), encoding='utf-8')

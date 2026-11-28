@@ -68,5 +68,71 @@ int main(void) { @autoreleasepool {
     [fm removeItemAtPath:[dbPath stringByAppendingString:@"-journal"] error:nil];
     large = [NSFileHandle fileHandleForWritingAtPath:dbPath]; [large truncateFileAtOffset:513ULL * 1024 * 1024]; [large closeFile];
     Check([[WQMStructuredFile alloc] initWithPath:dbPath error:nil] == nil, @"oversized sparse database rejected before copying");
+    // --- Header detection, cancellation and a large but valid database ---
+    NSString *second = [root stringByAppendingPathComponent:@"detect"];
+    [fm createDirectoryAtPath:second withIntermediateDirectories:YES attributes:nil error:nil];
+    NSString *binaryPlist = [second stringByAppendingPathComponent:@"PreferencesBinary"];
+    [[NSPropertyListSerialization dataWithPropertyList:plist format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil] writeToFile:binaryPlist atomically:YES];
+    Check([WQMStructuredFile kindForPath:binaryPlist] == WQMStructuredKindPropertyList, @"binary plist without extension detected by header");
+    NSString *textFile = [second stringByAppendingPathComponent:@"notes.txt"];
+    [@"plain text" writeToFile:textFile atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    Check([WQMStructuredFile kindForPath:textFile] == WQMStructuredKindUnknown, @"plain text is not treated as a structured file");
+    NSString *xmlPlist = [second stringByAppendingPathComponent:@"fresh.plist"];
+    [[NSPropertyListSerialization dataWithPropertyList:plist format:NSPropertyListXMLFormat_v1_0 options:0 error:nil] writeToFile:xmlPlist atomically:YES];
+    Check([WQMStructuredFile kindForPath:xmlPlist] == WQMStructuredKindPropertyList, @"XML plist detected by extension");
+    NSString *extensionless = [second stringByAppendingPathComponent:@"Envelope Index"];
+    sqlite3 *fresh = NULL;
+    Check(sqlite3_open(extensionless.fileSystemRepresentation, &fresh) == SQLITE_OK, @"extensionless fixture opens");
+    Check(sqlite3_exec(fresh, "CREATE TABLE t(x); INSERT INTO t VALUES(1);", NULL, NULL, NULL) == SQLITE_OK, @"extensionless fixture prepared");
+    sqlite3_close(fresh);
+    Check([WQMStructuredFile kindForPath:extensionless] == WQMStructuredKindDatabase, @"extensionless SQLite database detected by header");
+
+    NSUInteger workspacesBefore = 0;
+    for (NSString *name in [fm contentsOfDirectoryAtPath:NSTemporaryDirectory() error:nil]) if ([name hasPrefix:@"WQMInspect-"]) workspacesBefore++;
+    WQMStructuredFile *cancelled = [[WQMStructuredFile alloc] initWithPath:extensionless];
+    cancelled.cancelled = YES;
+    NSError *cancelError = nil;
+    Check(![cancelled loadWithError:&cancelError] && cancelError.code == 5 && cancelled.workspace == nil, @"pre-cancelled load stops before copying");
+    Check([cancelled rowsForTable:@"t" offset:0 error:nil] == nil, @"unloaded inspector serves no rows");
+    NSUInteger workspacesAfter = 0;
+    for (NSString *name in [fm contentsOfDirectoryAtPath:NSTemporaryDirectory() error:nil]) if ([name hasPrefix:@"WQMInspect-"]) workspacesAfter++;
+    Check(workspacesAfter == workspacesBefore, @"cancelled load leaves no workspace behind");
+    Check([[WQMStructuredFile alloc] initWithPath:extensionless error:nil] != nil, @"same file loads when cancellation is cleared");
+
+    NSString *largePath = [second stringByAppendingPathComponent:@"large.sqlite"];
+    sqlite3 *largeSource = NULL;
+    Check(sqlite3_open(largePath.fileSystemRepresentation, &largeSource) == SQLITE_OK, @"large fixture opens");
+    Check(sqlite3_exec(largeSource, "CREATE TABLE large(id INTEGER PRIMARY KEY, payload TEXT); WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<200000) INSERT INTO large SELECT n, printf('%080d', n) FROM seq;", NULL, NULL, NULL) == SQLITE_OK, @"200k-row database prepared");
+    sqlite3_close(largeSource);
+    unsigned long long largeSize = [[fm attributesOfItemAtPath:largePath error:nil] fileSize];
+    Check(largeSize > 10ULL * 1024 * 1024, @"large fixture really exceeds a single page by far");
+    NSError *largeError = nil;
+    WQMStructuredFile *largeFile = [[WQMStructuredFile alloc] initWithPath:largePath error:&largeError];
+    Check(largeFile != nil && largeFile.tables.count == 1, @"large database opens through a working copy");
+    NSArray *firstPage = [largeFile rowsForTable:@"large" offset:0 error:nil];
+    Check(firstPage.count == 100 && [firstPage[0][@"Values"][1] length] == 80, @"large database first page is bounded at 100 rows");
+    Check([largeFile rowsForTable:@"large" offset:100000 error:nil].count == 100, @"mid offset page reads without scanning the prefix");
+    Check([largeFile rowsForTable:@"large" offset:199900 error:nil].count == 100, @"last offset page returns the remaining rows");
+    Check([largeFile rowsForTable:@"large" offset:200000 error:nil].count == 0, @"past-the-end offset returns an empty page instead of an error");
+    NSString *largeWorkspace = largeFile.workspace;
+    largeFile = nil;
+    Check(![fm fileExistsAtPath:largeWorkspace], @"large database workspace removed on release");
+
+    NSString *hugePath = [second stringByAppendingPathComponent:@"huge.sqlite"];
+    [fm createFileAtPath:hugePath contents:nil attributes:nil];
+    NSFileHandle *hugeHandle = [NSFileHandle fileHandleForWritingAtPath:hugePath];
+    [hugeHandle truncateFileAtOffset:384ULL * 1024 * 1024]; [hugeHandle closeFile];
+    WQMStructuredFile *midCopy = [[WQMStructuredFile alloc] initWithPath:hugePath];
+    dispatch_semaphore_t finished = dispatch_semaphore_create(0);
+    __block BOOL midCopyLoaded = YES; __block NSError *midCopyError = nil;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        midCopyLoaded = [midCopy loadWithError:&midCopyError];
+        dispatch_semaphore_signal(finished);
+    });
+    usleep(2000);
+    midCopy.cancelled = YES;
+    Check(dispatch_semaphore_wait(finished, dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC)) == 0, @"mid-copy cancellation returns promptly");
+    Check(!midCopyLoaded && midCopyError.code == 5 && midCopy.workspace == nil, @"mid-copy cancellation abandons the partial working copy");
+
     [fm removeItemAtPath:root error:nil];
 } printf("WQM structured file tests: %s\n", failures ? "FAILED" : "passed"); return failures ? 1 : 0; }

@@ -29,16 +29,29 @@ static NSArray<NSDictionary *> *gWQMSnapshots;
 {
     @synchronized(self) {
         NSMutableArray *samples = [NSMutableArray new];
+        NSDictionary *previousScope = nil;
         for (NSDictionary *snapshot in self.snapshots) {
             unsigned long long total = 0;
             NSUInteger measured = 0;
-            for (id entry in [snapshot[@"Apps"] allValues]) {
+            NSDictionary *apps = snapshot[@"Apps"];
+            NSMutableDictionary *scope = [NSMutableDictionary new];
+            for (id bundleID in apps) {
+                id entry = apps[bundleID];
                 if (![entry isKindOfClass:NSDictionary.class] || ![entry[@"Bytes"] isKindOfClass:NSNumber.class]) continue;
                 total += [entry[@"Bytes"] unsignedLongLongValue];
                 measured++;
+                id device = entry[@"Device"], inode = entry[@"Inode"];
+                if ([device isKindOfClass:NSNumber.class] && [device unsignedLongLongValue] != 0 &&
+                    [inode isKindOfClass:NSNumber.class] && [inode unsignedLongLongValue] != 0) {
+                    scope[bundleID] = @[device, inode];
+                }
             }
+            BOOL hasScope = measured > 0 && scope.count == measured;
+            BOOL comparable = hasScope && previousScope && [scope isEqualToDictionary:previousScope];
+            previousScope = hasScope ? scope : nil;
             if (!measured) continue;
-            [samples addObject:@{@"Date": snapshot[@"Date"], @"Bytes": @(total), @"AppCount": @(measured)}];
+            [samples addObject:@{@"Date": snapshot[@"Date"], @"Bytes": @(total), @"AppCount": @(measured),
+                                 @"ComparableToPrevious": @(comparable)}];
         }
         return samples;
     }
