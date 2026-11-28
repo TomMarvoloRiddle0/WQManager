@@ -165,6 +165,14 @@ typedef NS_ENUM(NSInteger, WQMContainerSection) {
     NSUInteger groupCount = [overview entriesOfKind:WQMContainerKindSharedGroup].count;
     NSUInteger extensionCount = [overview entriesOfKind:WQMContainerKindExtension].count;
     NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    // "零个共享容器" is a signing fact here, not an empty device: without the
+    // App Group entitlement container_query returns nothing, while extension
+    // containers still come from LaunchServices. Say it instead of implying the
+    // device has no shared containers.
+    if (!self.loading && !self.result.appGroupEntitled) {
+        [lines addObject:WQML(@"CONTAINERS_NO_APP_GROUP",
+                             @"本构建没有 App Group 授权，所以列不出共享容器，其他 App 的数据也读不到。重签时保留 App Group 后重新安装即可。")];
+    }
     [lines addObject:[NSString stringWithFormat:WQML(@"CONTAINERS_SUMMARY", @"共享容器 %lu 个 · 扩展 %lu 个"),
                       (unsigned long)groupCount, (unsigned long)extensionCount]];
     NSMutableArray<NSString *> *sources = [NSMutableArray array];
@@ -337,6 +345,9 @@ typedef NS_ENUM(NSInteger, WQMContainerSection) {
         if (reason.length) [details addObject:reason];
     }
     if (entry.ownBuild) [details addObject:WQML(@"CONTAINERS_OWN_BADGE", @"本机 App")];
+    if ([self canCleanupEntry:entry]) {
+        [details addObject:WQML(@"CONTAINERS_CLEANABLE_BADGE", @"可清理")];
+    }
     if (entry.identityConflict) [details addObject:WQML(@"CONTAINERS_CONFLICT_BADGE", @"标识冲突")];
     if (entry.duplicateIdentifier) {
         [details addObject:[NSString stringWithFormat:WQML(@"CONTAINERS_DUPLICATE_BADGE", @"同一标识出现在 %lu 个容器"),
@@ -365,11 +376,14 @@ typedef NS_ENUM(NSInteger, WQMContainerSection) {
     __weak typeof(self) weakSelf = self;
     NSMutableArray<UIAction *> *actions = [NSMutableArray array];
     if (entry.readable) {
-        [actions addObject:[UIAction actionWithTitle:WQML(@"CONTAINERS_BROWSE", @"只读浏览")
+        NSString *open = [self canCleanupEntry:entry]
+            ? WQML(@"CONTAINERS_BROWSE_CLEANABLE", @"浏览（可清理）")
+            : WQML(@"CONTAINERS_BROWSE", @"只读浏览");
+        [actions addObject:[UIAction actionWithTitle:open
                                                image:[UIImage systemImageNamed:@"folder"]
                                           identifier:nil
                                              handler:^(__unused UIAction *action) {
-            [weakSelf pushBrowserForPath:path title:title readable:YES];
+            [weakSelf openBrowserForEntry:entry title:title];
         }]];
     }
     [actions addObject:[UIAction actionWithTitle:WQML(@"CONTAINERS_COPY_PATH", @"复制路径")
@@ -436,26 +450,41 @@ typedef NS_ENUM(NSInteger, WQMContainerSection) {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     WQMContainerEntry *entry = [self entryAtIndexPath:indexPath];
     if (!entry) return;
-    [self pushBrowserForPath:entry.path title:entry.identifier ?: entry.path.lastPathComponent
-                    readable:entry.readable];
+    [self openBrowserForEntry:entry title:entry.identifier ?: entry.path.lastPathComponent];
 }
 
-- (void)pushBrowserForPath:(NSString *)path title:(NSString *)title readable:(BOOL)readable
+/// Cleanup is offered only for the shared group this build is entitled to: the
+/// entitlement is the only membership proof we have, and moving files out of a
+/// group we merely suspect we belong to could break another app.
+- (BOOL)canCleanupEntry:(WQMContainerEntry *)entry
 {
-    if (!readable) {
-        UIAlertController *alert = [UIAlertController
-            alertControllerWithTitle:title
-                             message:WQML(@"CONTAINERS_UNREADABLE_ALERT",
-                                          @"这个容器当前无法读取。App 未运行或系统收回了访问权限时会出现这种情况；这里不会尝试写入。")
-                      preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:WQML(@"OK", @"确定")
-                                                  style:UIAlertActionStyleDefault handler:nil]];
-        [self presentViewController:alert animated:YES completion:nil];
+    return entry != nil && entry.kind == WQMContainerKindSharedGroup && entry.ownBuild;
+}
+
+- (void)openBrowserForEntry:(WQMContainerEntry *)entry title:(NSString *)title
+{
+    if (![self canCleanupEntry:entry] && !entry.readable) {
+        [self presentUnreadable:title];
         return;
     }
     WQMContainerBrowserViewController *browser =
-        [[WQMContainerBrowserViewController alloc] initWithRootPath:path title:title];
+        [[WQMContainerBrowserViewController alloc] initWithRootPath:entry.path title:title];
+    // Read the capability from the entry we already hold: looking the container up
+    // again by path missed the fixture container and silently disabled cleanup.
+    browser.cleanupAllowed = [self canCleanupEntry:entry];
     [self.navigationController pushViewController:browser animated:YES];
+}
+
+- (void)presentUnreadable:(NSString *)title
+{
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:title
+                         message:WQML(@"CONTAINERS_UNREADABLE_ALERT",
+                                      @"这个容器当前无法读取。App 未运行或系统收回了访问权限时会出现这种情况；这里不会尝试写入。")
+                  preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:WQML(@"OK", @"确定")
+                                              style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 @end

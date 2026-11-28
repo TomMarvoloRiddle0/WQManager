@@ -12,34 +12,159 @@ typedef NS_ENUM(NSInteger, WQMStorageWindow) {
     WQMStorageWindowThirtyDays,
 };
 
+typedef struct {
+    CGPoint point;
+    double bytes;
+    double fraction;
+    BOOL connectsPrevious;
+} WQMTrendNode;
+
 @interface WQMStorageTrendView : UIView
 @property (nonatomic, copy) NSArray<NSDictionary *> *samples;
+/// Drawn top-left: the newest measured size.
+@property (nonatomic, copy) NSString *caption;
+/// Drawn top-right in the colour of its direction: growth, shrinkage or flat.
+@property (nonatomic, copy) NSString *deltaText;
+@property (nonatomic) NSInteger deltaSign;
 @end
 @implementation WQMStorageTrendView
 - (void)drawRect:(CGRect)rect
 {
-    if (self.samples.count < 2) return;
-    double minimum = DBL_MAX, maximum = 0;
-    for (NSDictionary *sample in self.samples) { double value = [sample[@"Bytes"] doubleValue]; minimum = MIN(minimum, value); maximum = MAX(maximum, value); }
-    UIBezierPath *line = [UIBezierPath bezierPath];
-    UIBezierPath *markers = [UIBezierPath bezierPath];
-    NSTimeInterval start = [self.samples.firstObject[@"Date"] timeIntervalSince1970];
-    NSTimeInterval duration = [self.samples.lastObject[@"Date"] timeIntervalSince1970] - start;
-    for (NSUInteger i = 0; i < self.samples.count; i++) {
-        double fraction = duration > 0 ? ([self.samples[i][@"Date"] timeIntervalSince1970] - start) / duration : (double)i / (self.samples.count - 1);
-        double y = maximum > minimum ? ([self.samples[i][@"Bytes"] doubleValue] - minimum) / (maximum - minimum) : 0.5;
-        CGPoint point = CGPointMake(20 + fraction * (rect.size.width - 40), rect.size.height - 24 - y * (rect.size.height - 48));
-        NSNumber *comparable = self.samples[i][@"ComparableToPrevious"];
-        BOOL startsSegment = i == 0 || (comparable && !comparable.boolValue);
-        if (startsSegment) [line moveToPoint:point];
-        else [line addLineToPoint:point];
-        BOOL nextConnects = i + 1 < self.samples.count && [self.samples[i + 1][@"ComparableToPrevious"] boolValue];
-        if (comparable && startsSegment && !nextConnects) {
-            [markers appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(point.x - 3, point.y - 3, 6, 6)]];
+    NSUInteger count = self.samples.count;
+    CGFloat width = CGRectGetWidth(rect), height = CGRectGetHeight(rect);
+    if (!count || width < 48 || height < 32) return;
+
+    BOOL hasCaption = self.caption.length > 0 || self.deltaText.length > 0;
+    CGFloat top = hasCaption ? 20 : 6;
+    CGFloat bottom = 12, left = 12, right = 12;
+    CGFloat plotHeight = height - top - bottom;
+    CGFloat plotWidth = width - left - right;
+    if (plotHeight <= 1 || plotWidth <= 1) return;
+
+    // Long histories are thinned so single samples stay distinguishable. The
+    // newest sample always survives, and so does every break: if a skipped
+    // sample was not comparable to its predecessor, the kept point keeps that
+    // break instead of drawing a line across two unrelated containers.
+    NSUInteger limit = 72;
+    NSUInteger step = count > limit ? (NSUInteger)ceil((double)count / (double)limit) : 1;
+    NSMutableArray<NSNumber *> *kept = [NSMutableArray arrayWithCapacity:MIN(count, limit) + 1];
+    for (NSUInteger i = 0; i < count; i += step) [kept addObject:@(i)];
+    if (kept.lastObject.unsignedIntegerValue != count - 1) [kept addObject:@(count - 1)];
+
+    NSUInteger nodes = kept.count;
+    WQMTrendNode *node = calloc(nodes, sizeof(WQMTrendNode));
+    if (!node) return;
+
+    double minimum = DBL_MAX, maximum = -DBL_MAX;
+    NSUInteger previousIndex = 0;
+    for (NSUInteger k = 0; k < nodes; k++) {
+        NSUInteger index = kept[k].unsignedIntegerValue;
+        double bytes = [self.samples[index][@"Bytes"] doubleValue];
+        node[k].bytes = bytes;
+        minimum = MIN(minimum, bytes);
+        maximum = MAX(maximum, bytes);
+        if (k == 0) {
+            node[k].connectsPrevious = NO;
+        } else {
+            BOOL connects = YES;
+            for (NSUInteger j = previousIndex + 1; j <= index; j++) {
+                NSNumber *comparable = self.samples[j][@"ComparableToPrevious"];
+                if (comparable && !comparable.boolValue) { connects = NO; break; }
+            }
+            node[k].connectsPrevious = connects;
         }
+        node[k].fraction = nodes > 1 ? (double)k / (double)(nodes - 1) : 0.5;
+        previousIndex = index;
     }
-    [WQMTheme.textPrimaryColor setStroke]; line.lineWidth = 2; line.lineJoinStyle = kCGLineJoinRound; [line stroke];
-    [WQMTheme.textPrimaryColor setFill]; [markers fill];
+
+    // Time drives the horizontal axis. A minimum gap keeps scans that happened
+    // seconds apart from collapsing into one vertical spike; if that pushes the
+    // line past the right edge, the whole series is squeezed back.
+    NSTimeInterval start = [self.samples[kept.firstObject.unsignedIntegerValue][@"Date"] timeIntervalSince1970];
+    NSTimeInterval end = [self.samples[kept.lastObject.unsignedIntegerValue][@"Date"] timeIntervalSince1970];
+    for (NSUInteger k = 0; k < nodes; k++) {
+        NSUInteger index = kept[k].unsignedIntegerValue;
+        if (end > start) {
+            node[k].fraction = ([self.samples[index][@"Date"] timeIntervalSince1970] - start) / (end - start);
+        }
+        node[k].point.x = left + (CGFloat)node[k].fraction * plotWidth;
+    }
+    CGFloat gap = MIN(10.0, plotWidth / (CGFloat)MAX(nodes - 1, (NSUInteger)1) * 0.6);
+    for (NSUInteger k = 1; k < nodes; k++) node[k].point.x = MAX(node[k].point.x, node[k - 1].point.x + gap);
+    CGFloat overflow = node[nodes - 1].point.x - (left + plotWidth);
+    if (overflow > 0.5) {
+        CGFloat span = MAX(node[nodes - 1].point.x - left, 1);
+        for (NSUInteger k = 0; k < nodes; k++) node[k].point.x -= overflow * ((node[k].point.x - left) / span);
+    }
+
+    // Breathing room above and below keeps a flat-looking series off the edges
+    // instead of pinning it to the top or bottom of the box.
+    CGFloat range = (CGFloat)(maximum - minimum);
+    CGFloat breathing = range > 0 ? range * 0.14 : MAX(fabs(maximum) * 0.02, 1024.0);
+    CGFloat lower = (CGFloat)minimum - breathing, upper = (CGFloat)maximum + breathing;
+    for (NSUInteger k = 0; k < nodes; k++) {
+        CGFloat position = upper > lower ? ((CGFloat)node[k].bytes - lower) / (upper - lower) : 0.5;
+        node[k].point.y = top + (1.0 - MIN(MAX(position, 0), 1)) * plotHeight;
+    }
+
+    CGFloat baseY = top + plotHeight;
+    UIBezierPath *baseline = [UIBezierPath bezierPath];
+    [baseline moveToPoint:CGPointMake(left, baseY + 0.5)];
+    [baseline addLineToPoint:CGPointMake(width - right, baseY + 0.5)];
+    [WQMTheme.separatorColor setStroke]; baseline.lineWidth = 1; [baseline stroke];
+
+    // Direction decides the colour of each segment: growth uses the alert red,
+    // shrinkage the calm green, so a glance separates "using more space" from
+    // "freed space" without reading the numbers.
+    for (NSUInteger k = 1; k < nodes; k++) {
+        if (!node[k].connectsPrevious) continue;
+        UIBezierPath *segment = [UIBezierPath bezierPath];
+        [segment moveToPoint:node[k - 1].point];
+        [segment addLineToPoint:node[k].point];
+        segment.lineWidth = 2;
+        segment.lineCapStyle = kCGLineCapRound;
+        segment.lineJoinStyle = kCGLineJoinRound;
+        UIColor *color = WQMTheme.textSecondaryColor;
+        if (node[k].bytes > node[k - 1].bytes) color = WQMTheme.dangerColor;
+        else if (node[k].bytes < node[k - 1].bytes) color = WQMTheme.highlightColor;
+        [color setStroke];
+        [segment stroke];
+    }
+
+    // An isolated sample keeps a dot: a single measurement is still a data
+    // point even when nothing can be connected to it.
+    UIBezierPath *dots = [UIBezierPath bezierPath];
+    for (NSUInteger k = 0; k + 1 < nodes; k++) {
+        BOOL connectsNext = node[k + 1].connectsPrevious;
+        if (node[k].connectsPrevious || connectsNext) continue;
+        [dots appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(node[k].point.x - 2.5, node[k].point.y - 2.5, 5, 5)]];
+    }
+    [WQMTheme.textSecondaryColor setFill]; [dots fill];
+
+    NSUInteger last = nodes - 1;
+    UIColor *lastColor = WQMTheme.textPrimaryColor;
+    if (last > 0 && node[last].connectsPrevious) {
+        if (node[last].bytes > node[last - 1].bytes) lastColor = WQMTheme.dangerColor;
+        else if (node[last].bytes < node[last - 1].bytes) lastColor = WQMTheme.highlightColor;
+    }
+    [lastColor setFill];
+    [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(node[last].point.x - 3.5, node[last].point.y - 3.5, 7, 7)] fill];
+    free(node);
+
+    UIFont *captionFont = [UIFont monospacedDigitSystemFontOfSize:11 weight:UIFontWeightMedium];
+    if (self.caption.length) {
+        [self.caption drawInRect:CGRectMake(left, 2, width * 0.6, 14)
+                 withAttributes:@{NSFontAttributeName: captionFont,
+                                  NSForegroundColorAttributeName: WQMTheme.textSecondaryColor}];
+    }
+    if (self.deltaText.length) {
+        NSMutableParagraphStyle *rightAligned = [NSMutableParagraphStyle new];
+        rightAligned.alignment = NSTextAlignmentRight;
+        [self.deltaText drawInRect:CGRectMake(width * 0.5, 1, width * 0.5 - right, 15)
+                   withAttributes:@{NSFontAttributeName: [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightSemibold],
+                                    NSForegroundColorAttributeName: self.deltaSign > 0 ? WQMTheme.dangerColor : (self.deltaSign < 0 ? WQMTheme.highlightColor : WQMTheme.textSecondaryColor),
+                                    NSParagraphStyleAttributeName: rightAligned}];
+    }
 }
 @end
 
@@ -134,9 +259,11 @@ typedef NS_ENUM(NSInteger, WQMStorageWindow) {
         [views addObject:caption];
         WQMStorageTrendView *chart = [[WQMStorageTrendView alloc] init];
         chart.samples = totals;
+        [self decorateChart:chart withSamples:totals];
         chart.backgroundColor = UIColor.clearColor;
         chart.isAccessibilityElement = YES;
         chart.accessibilityLabel = WQML(@"SPACE_TOTAL_TREND_ACCESSIBILITY", @"已测 App 合计占用趋势图。");
+        chart.accessibilityIdentifier = @"storage.total.trend";
         [chart.heightAnchor constraintEqualToConstant:120].active = YES;
         [views addObject:chart];
         UILabel *coverage = [UILabel new];
@@ -173,16 +300,18 @@ typedef NS_ENUM(NSInteger, WQMStorageWindow) {
     NSString *current = self.samples.count
         ? WQMFormatBytes([self.samples.firstObject[@"Bytes"] unsignedLongLongValue])
         : WQML(@"SPACE_NEEDS_SAMPLES", @"等待两次可比较的扫描");
-    summary.text = [NSString stringWithFormat:WQML(@"SPACE_DETAIL_SUMMARY", @"当前 %@ · 较上次 %@ · 近 7 天 %@"),
-                    current, [self changeTextForDays:0], [self changeTextForDays:7]];
+    summary.attributedText = [self detailSummaryTextWithCurrent:current];
 
     NSMutableArray<UIView *> *views = [NSMutableArray arrayWithObject:summary];
     if (self.samples.count >= 2) {
         WQMStorageTrendView *chart = [[WQMStorageTrendView alloc] init];
-        chart.samples = [[self.samples reverseObjectEnumerator] allObjects];
+        NSArray<NSDictionary *> *chronological = [[self.samples reverseObjectEnumerator] allObjects];
+        chart.samples = chronological;
+        [self decorateChart:chart withSamples:chronological];
         chart.backgroundColor = UIColor.clearColor;
         chart.isAccessibilityElement = YES;
         chart.accessibilityLabel = WQML(@"SPACE_TREND_ACCESSIBILITY", @"占用趋势图，具体时间和大小见下方记录。");
+        chart.accessibilityIdentifier = @"storage.trend.chart";
         [chart.heightAnchor constraintEqualToConstant:140].active = YES;
         [views addObject:chart];
     }
@@ -257,6 +386,81 @@ typedef NS_ENUM(NSInteger, WQMStorageWindow) {
     return [NSString stringWithFormat:@"%@%@", bytes < 0 ? @"−" : @"+", WQMFormatBytes((unsigned long long)llabs(bytes))];
 }
 
+/// The chart prints the newest size on the left and the latest comparable
+/// change on the right, in the colour of its direction.
+- (void)decorateChart:(WQMStorageTrendView *)chart withSamples:(NSArray<NSDictionary *> *)samples
+{
+    NSDictionary *newest = samples.lastObject;
+    if (newest) {
+        chart.caption = [NSString stringWithFormat:WQML(@"SPACE_TREND_LATEST", @"最新 %@"),
+                         WQMFormatBytes([newest[@"Bytes"] unsignedLongLongValue])];
+    }
+    long long change = 0;
+    if ([self latestChange:&change forSamples:samples]) {
+        chart.deltaText = [self signedBytes:change];
+        chart.deltaSign = change > 0 ? 1 : (change < 0 ? -1 : 0);
+    }
+    NSString *spoken = chart.caption ?: @"";
+    if (chart.deltaText.length) spoken = [spoken stringByAppendingFormat:@" · %@", chart.deltaText];
+    chart.accessibilityValue = spoken;
+}
+
+/// The newest change only counts when the two samples actually describe the
+/// same container; otherwise the chart shows no delta rather than a made-up one.
+- (BOOL)latestChange:(long long *)change forSamples:(NSArray<NSDictionary *> *)samples
+{
+    if (samples.count < 2) return NO;
+    NSDictionary *newest = samples.lastObject;
+    NSNumber *comparable = newest[@"ComparableToPrevious"];
+    if (comparable && !comparable.boolValue) return NO;
+    unsigned long long before = [samples[samples.count - 2][@"Bytes"] unsignedLongLongValue];
+    unsigned long long after = [newest[@"Bytes"] unsignedLongLongValue];
+    if (before > LLONG_MAX || after > LLONG_MAX) return NO;
+    if (change) *change = (long long)after - (long long)before;
+    return YES;
+}
+
+- (NSAttributedString *)detailSummaryTextWithCurrent:(NSString *)current
+{
+    NSString *recent = [self changeTextForDays:0];
+    NSString *weekly = [self changeTextForDays:7];
+    NSString *text = [NSString stringWithFormat:WQML(@"SPACE_DETAIL_SUMMARY", @"当前 %@ · 较上次 %@ · 近 7 天 %@"),
+                      current, recent, weekly];
+    NSMutableAttributedString *attributed = [[NSMutableAttributedString alloc] initWithString:text
+                                                                                  attributes:@{NSForegroundColorAttributeName: WQMTheme.textSecondaryColor}];
+    // Growth and shrinkage keep their colour wherever a number appears, so the
+    // summary reads the same way as the chart underneath it.
+    NSRange search = NSMakeRange(0, text.length);
+    for (NSString *value in @[recent, weekly]) {
+        if (!value.length) continue;
+        NSRange found = [text rangeOfString:value options:0 range:search];
+        if (found.location == NSNotFound) continue;
+        [attributed addAttribute:NSForegroundColorAttributeName value:[self colorForChangeText:value] range:found];
+        search = NSMakeRange(NSMaxRange(found), text.length - NSMaxRange(found));
+    }
+    return attributed;
+}
+
+/// The size stays secondary; only the change carries a colour, so a red number
+/// on the ranking row means the same thing as a red segment in the chart.
+- (NSAttributedString *)secondaryTextWithSize:(NSString *)size change:(NSString *)change
+{
+    NSString *text = [NSString stringWithFormat:@"%@ · %@", size, change];
+    NSMutableAttributedString *attributed = [[NSMutableAttributedString alloc] initWithString:text];
+    NSRange found = [text rangeOfString:change options:NSBackwardsSearch];
+    if (found.location != NSNotFound) {
+        [attributed addAttribute:NSForegroundColorAttributeName value:[self colorForChangeText:change] range:found];
+    }
+    return attributed;
+}
+
+- (UIColor *)colorForChangeText:(NSString *)text
+{
+    if ([text hasPrefix:@"+"]) return WQMTheme.dangerColor;
+    if ([text hasPrefix:@"−"]) return WQMTheme.highlightColor;
+    return WQMTheme.textSecondaryColor;
+}
+
 - (NSString *)changeTextForDays:(NSInteger)days
 {
     NSNumber *change = days > 0 ? [WQMScanHistory changeForApp:self.selectedApp overDays:days] : [WQMScanHistory changeForApp:self.selectedApp];
@@ -294,7 +498,7 @@ typedef NS_ENUM(NSInteger, WQMStorageWindow) {
         NSNumber *delta = self.deltas[app.bundleIdentifier];
         NSString *change = delta != nil ? [self signedBytes:delta.longLongValue] : WQML(@"SPACE_NEEDS_SAMPLES", @"等待两次可比较的扫描");
         content.text = app.displayName;
-        content.secondaryText = [NSString stringWithFormat:@"%@ · %@", app.formattedSize, change];
+        content.secondaryAttributedText = [self secondaryTextWithSize:app.formattedSize change:change];
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     } else { content.text = WQML(@"SPACE_HISTORY_EMPTY", @"还没有扫描记录"); }
     content.textProperties.color = WQMTheme.textPrimaryColor;

@@ -13,6 +13,11 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface WQMContainerBrowserViewController : UITableViewController
 
+/// YES only for a shared group this build is entitled to. Every other container
+/// stays read-only: we cannot prove which apps read it, so moving files out of it
+/// would be a guess rather than a cleanup.
+@property (nonatomic) BOOL cleanupAllowed;
+
 - (instancetype)initWithRootPath:(NSString *)path title:(NSString *)title;
 - (instancetype)initWithStyle:(UITableViewStyle)style NS_UNAVAILABLE;
 - (instancetype)initWithCoder:(NSCoder *)coder NS_UNAVAILABLE;

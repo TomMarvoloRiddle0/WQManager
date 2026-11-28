@@ -627,6 +627,7 @@
 "SPACE_TOTAL_TREND" = "已测 App 占用趋势";
 "SPACE_TOTAL_TREND_ACCESSIBILITY" = "已测 App 合计占用趋势图。";
 "SPACE_TOTAL_TREND_COVERAGE" = "最新数据点包含 %lu 个 App。测量范围或容器变化时，曲线断开。";
+"SPACE_TREND_LATEST" = "最新 %@";
 "SPACE_WINDOW_PREVIOUS" = "较上次";
 "SPACE_WINDOW_7D" = "近 7 天";
 "SPACE_WINDOW_30D" = "近 30 天";
@@ -874,6 +875,26 @@
 "DUPLICATE_HISTORY_MOVED" = "移入回收站 %lu 项";
 "DUPLICATE_HISTORY_FAILED" = "%lu 项未移动";
 
+/* Container cleanup */
+"BROWSER_FOOTER_CLEANUP" = "这个容器属于本 App：选中后可以移到回收站，随时能还原。回收站放在 WQManager 自己的 App Group 里。";
+"BROWSER_ACTIONS" = "操作";
+"BROWSER_ACTIONS_COUNT" = "已选 %lu 项";
+"BROWSER_TRASH_COUNT" = "移到回收站 %lu 项";
+"BROWSER_MOVE_TO_TRASH" = "移到回收站";
+"BROWSER_TRASH_TITLE" = "将 %lu 项移到回收站？";
+"BROWSER_TRASH_MESSAGE" = "从「%@」移出约 %@。这个容器可能被其他 App 共用，移走之后它们读同一目录也会立即看不到。项目进入 WQManager 的回收站，可以还原。";
+"BROWSER_TRASH_WORD" = "移动";
+"BROWSER_TRASH_FINAL_TITLE" = "最终确认";
+"BROWSER_TRASH_FINAL_MESSAGE" = "这是第二次确认。请输入「%@」以移动 %lu 项。";
+"BROWSER_TRASH_MISMATCH_TITLE" = "确认文字不匹配";
+"BROWSER_TRASH_MISMATCH_MESSAGE" = "没有移动任何项目。";
+"BROWSER_TRASH_FAILED_TITLE" = "没有移动";
+"BROWSER_TRASH_FAILED_MESSAGE" = "回收站目录无法创建，文件没有改动。";
+"BROWSER_TRASH_DONE" = "移到回收站 %lu 项";
+"BROWSER_TRASH_PARTIAL" = "%lu 项没有移动";
+"CONTAINERS_BROWSE_CLEANABLE" = "浏览（可清理）";
+"CONTAINERS_CLEANABLE_BADGE" = "可清理";
+
 /* Container overview (App Groups and extensions) */
 "CONTAINERS_TITLE" = "共享容器";
 "CONTAINERS_LOADING" = "正在读取容器…";
@@ -882,6 +903,7 @@
 "CONTAINERS_STAGE_IDENTIFY" = "正在确认容器标识…";
 "CONTAINERS_STAGE_MEASURE" = "正在统计共享容器大小…";
 "CONTAINERS_SUMMARY" = "共享容器 %lu 个 · 扩展 %lu 个";
+"CONTAINERS_NO_APP_GROUP" = "本构建没有 App Group 授权，所以列不出共享容器，其他 App 的数据也读不到。重签时保留 App Group 后重新安装即可。";
 "CONTAINERS_SOURCE_OWN" = "本机授权";
 "CONTAINERS_SOURCE_QUERY" = "容器查询";
 "CONTAINERS_SOURCE_LS" = "LaunchServices";

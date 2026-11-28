@@ -149,11 +149,45 @@ container so the process stays below the kernel's token limit. A container that
 was discovered but never opened is marked "not measured", not "unreadable";
 `unreadableCount` and `unknownSizeCount` only cover probed containers.
 
+A build signed without the App Group entitlement cannot enumerate class-7
+containers at all — `container_query` answers with nothing while LaunchServices
+still lists every extension container. The result therefore carries
+`appGroupEntitled`, and the screen names the signing limit instead of presenting
+"0 shared containers" as a property of the device.
+
 The overview is read-only. Browsing lists and previews through the existing
 read-only file paths; the only outward action is exporting a copy of the entries
 the user selected, staged under `NSTemporaryDirectory()` and removed when the
 share sheet closes. Nothing writes into a shared container, and restoring one is
 still an open question rather than an implemented path.
+
+### Cleaning a shared container
+
+Cleanup is gated on the entitlement, not on a guess. Only the App Group this
+build declares is writable: its row is marked "can clean up", the browser offers
+a destructive button beside Export, and everything else stays read-only. The
+container's `ownBuild` flag is the proof; a group we merely suspect we belong to
+never gets the button, because moving files out of another app's group would
+break it silently.
+
+The move is a two-step gate for batches and folders (scope alert, then the typed
+word) and a single scope alert for one file. Nothing is unlinked: items go into
+`SpaceLensTrash` under the WQManager App Group, with a manifest that records the
+source folder, so Settings › Recycle Bin can restore them to where they were. Each
+move writes a `WQMOperationKindDeleteFiles` record with the container as its
+scope, so History shows what left which container.
+
+### Storage trends
+
+`WQMStorageTrendView` draws one polyline over the recorded samples. Colour is
+per segment and follows direction: growth uses `dangerColor`, shrinkage
+`highlightColor`, a flat step stays secondary. The newest size is printed on the
+left and the latest comparable delta on the right, so the number the user came
+for is not something they have to read off the axis. A break in comparability
+starts a new segment, an isolated sample keeps a dot, and histories longer than
+72 points are thinned with the newest sample and every break preserved. The
+vertical scale keeps 14% breathing room so a nearly flat series is not pinned to
+an edge, and consecutive scans seconds apart keep a minimum horizontal gap.
 
 ### Identity checks
 

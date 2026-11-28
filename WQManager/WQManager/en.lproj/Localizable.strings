@@ -627,6 +627,7 @@
 "SPACE_TOTAL_TREND" = "Storage trend for measured apps";
 "SPACE_TOTAL_TREND_ACCESSIBILITY" = "Chart of total storage for measured apps.";
 "SPACE_TOTAL_TREND_COVERAGE" = "Apps in the latest data point: %lu. The line breaks when the measured apps or their containers change.";
+"SPACE_TREND_LATEST" = "Latest %@";
 "SPACE_WINDOW_PREVIOUS" = "Since previous";
 "SPACE_WINDOW_7D" = "Last 7 days";
 "SPACE_WINDOW_30D" = "Last 30 days";
@@ -874,6 +875,26 @@
 "DUPLICATE_HISTORY_MOVED" = "Moved %lu items to the bin";
 "DUPLICATE_HISTORY_FAILED" = "%lu items were not moved";
 
+/* Container cleanup */
+"BROWSER_FOOTER_CLEANUP" = "This container belongs to this app: select items to move them to the recycle bin, and restore them any time. The bin lives inside WQManager's own App Group.";
+"BROWSER_ACTIONS" = "Actions";
+"BROWSER_ACTIONS_COUNT" = "%lu selected";
+"BROWSER_TRASH_COUNT" = "Move %lu to bin";
+"BROWSER_MOVE_TO_TRASH" = "Move to Recycle Bin";
+"BROWSER_TRASH_TITLE" = "Move %lu items to the recycle bin?";
+"BROWSER_TRASH_MESSAGE" = "“%@” gives up about %@. Other apps may read this container, so they will stop seeing these items at once. Everything goes to WQManager's recycle bin and can be restored.";
+"BROWSER_TRASH_WORD" = "move";
+"BROWSER_TRASH_FINAL_TITLE" = "Final confirmation";
+"BROWSER_TRASH_FINAL_MESSAGE" = "Second confirmation. Type “%@” to move %lu items.";
+"BROWSER_TRASH_MISMATCH_TITLE" = "Text does not match";
+"BROWSER_TRASH_MISMATCH_MESSAGE" = "Nothing was moved.";
+"BROWSER_TRASH_FAILED_TITLE" = "Nothing moved";
+"BROWSER_TRASH_FAILED_MESSAGE" = "The recycle bin folder could not be created, so the files were left alone.";
+"BROWSER_TRASH_DONE" = "%lu items moved to the recycle bin";
+"BROWSER_TRASH_PARTIAL" = "%lu items were not moved";
+"CONTAINERS_BROWSE_CLEANABLE" = "Browse and clean up";
+"CONTAINERS_CLEANABLE_BADGE" = "Can clean up";
+
 /* Container overview (App Groups and extensions) */
 "CONTAINERS_TITLE" = "Shared Containers";
 "CONTAINERS_LOADING" = "Reading containers…";
@@ -882,6 +903,7 @@
 "CONTAINERS_STAGE_IDENTIFY" = "Confirming container identities…";
 "CONTAINERS_STAGE_MEASURE" = "Measuring shared containers…";
 "CONTAINERS_SUMMARY" = "%lu shared containers · %lu extensions";
+"CONTAINERS_NO_APP_GROUP" = "This build has no App Group entitlement, so shared containers cannot be listed and other apps' data cannot be read. Re-sign with the App Group kept and install again.";
 "CONTAINERS_SOURCE_OWN" = "Local entitlement";
 "CONTAINERS_SOURCE_QUERY" = "Container query";
 "CONTAINERS_SOURCE_LS" = "LaunchServices";

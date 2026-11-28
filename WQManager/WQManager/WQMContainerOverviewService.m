@@ -21,6 +21,7 @@ static const double WQMContainerExtensionMeasureMaxSeconds = 4.0;
 @property (nonatomic, strong) WQMContainerOverview *overview;
 @property (nonatomic) WQMContainerSource sources;
 @property (nonatomic) BOOL cancelled;
+@property (nonatomic) BOOL appGroupEntitled;
 @property (nonatomic) NSUInteger limitedSizeCount;
 @property (nonatomic, copy, nullable) NSString *failureText;
 @end
@@ -147,6 +148,7 @@ static NSDictionary<NSString *, NSString *> *WQMSeedContainerOverviewFixtures(vo
         ownGroupID = queriedGroups[canonical];
         if (!ownGroupID.length) ownGroupID = wq_container_label(canonical);
         if (ownGroupID.length) result.sources |= WQMContainerSourceOwnEntitlement;
+        result.appGroupEntitled = ownGroupID.length > 0;
         [observedGroupPaths addObject:canonical];
     }
 
@@ -288,6 +290,7 @@ static NSDictionary<NSString *, NSString *> *WQMSeedContainerOverviewFixtures(vo
 
     WQMContainerOverviewResult *result = [WQMContainerOverviewResult new];
     result.overview = [builder build];
+    result.appGroupEntitled = YES;
     result.sources = WQMContainerSourceOwnEntitlement | WQMContainerSourceContainerQuery
                    | WQMContainerSourceLaunchServices;
     result.limitedSizeCount = 0;

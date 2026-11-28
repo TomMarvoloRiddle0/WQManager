@@ -200,6 +200,21 @@
     XCTAssertTrue([summary waitForExistenceWithTimeout:15]);
     // The scan records the fixture's current size after seeding earlier, smaller samples.
     XCTAssertTrue([summary.label hasPrefix:@"Now 12.88 GB ·"], @"Unexpected summary: %@", summary.label);
+    // Growth keeps the alert colour and prints its own number, so the chart has
+    // to expose both the newest size and a signed delta.
+    XCUIElement *chart = app.otherElements[@"storage.trend.chart"];
+    XCTAssertTrue([chart waitForExistenceWithTimeout:10]);
+    NSString *spoken = (NSString *)chart.value;
+    XCTAssertTrue([spoken containsString:@"Latest"], @"chart must name the newest size, got: %@", spoken);
+    // The fixture's newest two samples can be equal, so the delta may legitimately
+    // be "0 B"; what matters is that the number is printed next to the line.
+    NSArray<NSString *> *signs = @[@"+", @"−", @"0 B"];
+    NSPredicate *hasDelta = [NSPredicate predicateWithBlock:^BOOL(NSString *value, id bindings) {
+        for (NSString *sign in signs) if ([value containsString:sign]) return YES;
+        return NO;
+    }];
+    XCTAssertTrue([hasDelta evaluateWithObject:spoken], @"chart must print the latest delta, got: %@", spoken);
+    [self attachScreenshot:app name:@"storage-trend-delta-en"];
     [app terminate];
 }
 
@@ -287,6 +302,15 @@
 
     // With no collector source (an unsigned simulator build) the screen must say
     // why it is empty instead of showing a blank page.
+    // An unsigned build carries no App Group entitlement, so class 7 returns
+    // nothing while LaunchServices still lists extensions. The screen has to name
+    // that reason instead of implying the device has no shared containers.
+    NSPredicate *entitlementNote = [NSPredicate predicateWithFormat:@"label CONTAINS %@", @"App Group 授权"];
+    BOOL explainedEntitlement = [app.staticTexts elementMatchingPredicate:entitlementNote].exists;
+    BOOL listedGroups = [[app.staticTexts matchingPredicate:
+        [NSPredicate predicateWithFormat:@"label BEGINSWITH %@", @"group."]].firstMatch exists];
+    XCTAssertTrue(explainedEntitlement || listedGroups,
+                  @"a device with no shared containers must say whether it is a signing limit");
     if (!app.cells.count) {
         NSPredicate *explained = [NSPredicate predicateWithFormat:
             @"label CONTAINS %@ OR label CONTAINS %@", @"没有任何容器来源", @"这次没有找到容器"];
@@ -402,6 +426,42 @@
     XCTAssertTrue([app.buttons[@"container.browser.export"] waitForExistenceWithTimeout:10]);
     XCTAssertEqualObjects(app.buttons[@"container.browser.export"].label, @"导出 1 项");
     [self attachScreenshot:app name:@"containers-browser-selection-zh"];
+    [app terminate];
+}
+
+- (void)testContainersCleanupMovesFileToTrash
+{
+    XCUIApplication *app = [self launchFeature:@"containers" language:@"zh-Hans"];
+    XCTAssertTrue([app.tables[@"containers.table"] waitForExistenceWithTimeout:20]);
+    // Only the group this build is entitled to is cleanable; the badge says so
+    // before the user opens it.
+    XCTAssertTrue([app.staticTexts[@"group.mumu.wqmanager"] waitForExistenceWithTimeout:15]);
+    NSPredicate *cleanable = [NSPredicate predicateWithFormat:@"label CONTAINS %@", @"可清理"];
+    XCTAssertTrue([[app.staticTexts matchingPredicate:cleanable].firstMatch waitForExistenceWithTimeout:10],
+                  @"own group is marked cleanable");
+
+    [app.staticTexts[@"group.mumu.wqmanager"] tap];
+    XCTAssertTrue([app.tables[@"container.browser.table"] waitForExistenceWithTimeout:15]);
+    XCTAssertTrue([app.staticTexts[@"Documents"] waitForExistenceWithTimeout:10]);
+    [app.staticTexts[@"Documents"] tap];
+    XCTAssertTrue([app.staticTexts[@"settings.json"] waitForExistenceWithTimeout:10]);
+
+    [app.buttons[@"container.browser.select"] tap];
+    [app.staticTexts[@"settings.json"] tap];
+    XCUIElement *trash = app.buttons[@"container.browser.trash"];
+    XCTAssertTrue([trash waitForExistenceWithTimeout:10], @"selection offers cleanup");
+    XCTAssertTrue(app.buttons[@"container.browser.export"].exists, @"export stays available too");
+    [trash tap];
+
+    XCTAssertTrue([app.alerts.firstMatch waitForExistenceWithTimeout:10]);
+    XCTAssertTrue([app.alerts.buttons[@"我已了解，继续"] exists], @"scope is stated before anything moves");
+    [self attachScreenshot:app name:@"containers-cleanup-confirm-zh"];
+    [app.alerts.buttons[@"我已了解，继续"] tap];
+    // One file, no folder: a single confirmation is enough.
+    XCTAssertTrue([app.staticTexts[@"settings.json"] waitForNonExistenceWithTimeout:20],
+                  @"the file left the container");
+    XCTAssertTrue([app.staticTexts[@"空目录"] waitForExistenceWithTimeout:10]);
+    [self attachScreenshot:app name:@"containers-cleanup-zh"];
     [app terminate];
 }
 
