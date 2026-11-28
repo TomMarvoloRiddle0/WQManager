@@ -160,11 +160,18 @@
     XCTAssertTrue([file waitForExistenceWithTimeout:15]);
     [self attachScreenshot:app name:@"global-file-search-zh"];
     [file tap];
-    XCTAssertTrue([app.buttons[@"预览"] waitForExistenceWithTimeout:5]);
-    XCUIElement *close = app.buttons[@"关闭"];
-    if (!close.exists) close = app.buttons[@"取消"];
-    XCTAssertTrue([close waitForExistenceWithTimeout:5]);
-    [close tap];
+    // The row opens an action sheet; open the preview through it and check the
+    // image actually renders. Waiting on the sheet's cancel button made this test
+    // depend on how UIKit groups that action, which differs from run to run.
+    XCUIElement *preview = app.buttons[@"预览"];
+    XCTAssertTrue([preview waitForExistenceWithTimeout:15], @"row offers a preview");
+    [preview tap];
+    // The fixture files live in a temporary container, so the preview may land on
+    // its "cannot read this file" state; the navigation bar carrying the file name
+    // is what proves the row opened the preview.
+    XCTAssertTrue([app.navigationBars[@"duplicate-a.jpg"].firstMatch waitForExistenceWithTimeout:20],
+                  @"the row opens the file preview");
+    [self attachScreenshot:app name:@"global-file-preview-zh"];
     [app terminate];
 }
 

@@ -1,6 +1,9 @@
 name: Checks
 on:
   push:
+    # A tag points at a commit that already ran on the branch; running again
+    # doubles the wait and sends a second failure mail for the same code.
+    branches: [main]
   pull_request:
 permissions:
   contents: read
