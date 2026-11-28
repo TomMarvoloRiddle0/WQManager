@@ -194,6 +194,14 @@ BOOL wq_copy_contents_paced(NSString *srcDir, NSString *dstDir,
 // MCM container identifier (bundle or group id) of a container folder.
 NSString *_Nullable wq_container_label(NSString *dir);
 
+// Shared-group containers the container manager will enumerate for this build,
+// canonical path -> group id. Read-only, needs no file permission and no
+// per-path grant. Returns nil when the private query is unavailable. The
+// result is the same cache the label fallback uses, filtered to
+// /Shared/AppGroup/, so a container seen through LaunchServices too compares
+// equal by path.
+NSDictionary<NSString *, NSString *> *_Nullable wq_app_group_container_map(void);
+
 // Best-effort check through FrontBoardServices. Returns 0 when the private API
 // is unavailable, so callers must treat 0 as "unknown", not "not running".
 int wq_process_id_for_bundle(NSString *bundleID);

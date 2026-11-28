@@ -2625,6 +2625,19 @@ static NSDictionary<NSString *, NSString *> *wq_container_identifier_map(void)
     }
 }
 
+NSDictionary<NSString *, NSString *> *wq_app_group_container_map(void)
+{
+    NSDictionary<NSString *, NSString *> *all = wq_container_identifier_map();
+    if (!all.count) return nil;
+    NSMutableDictionary<NSString *, NSString *> *groups = [NSMutableDictionary dictionary];
+    for (NSString *path in all) {
+        // Only shared group containers; app and extension containers are listed
+        // through LaunchServices and must not be relabelled here.
+        if ([path containsString:@"/Shared/AppGroup/"]) groups[path] = all[path];
+    }
+    return groups.count ? groups : nil;
+}
+
 static NSString *(*gContainerLabelResolver)(NSString *path);
 
 void wq_set_container_label_resolver(NSString *(*resolver)(NSString *path))

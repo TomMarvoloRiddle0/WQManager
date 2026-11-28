@@ -6,6 +6,7 @@
 #import "WQMExportCenterViewController.h"
 #import "WQMFileAuditViewController.h"
 #import "WQMGlobalFileSearchViewController.h"
+#import "WQMContainersViewController.h"
 #import "WQMAppsViewController.h"
 #import "WQMAppModel.h"
 #import "WQMAppScanner.h"
@@ -550,6 +551,7 @@ static WQMAppSizeFilter WQMAppSizeFilterForModel(WQMAppModel *app)
         else if ([feature isEqual:@"export"]) [self.navigationController pushViewController:[[WQMExportCenterViewController alloc] initWithApp:app] animated:NO];
         else if ([feature isEqual:@"audit"]) [self showFileAudit];
         else if ([feature isEqual:@"search"]) [self showGlobalSearch];
+        else if ([feature isEqual:@"containers"]) [self showContainers];
         else if ([feature isEqual:@"selection"]) [self.navigationController pushViewController:[[WQMBackupSelectionViewController alloc] initWithApp:app completion:^(WQMBackupScopeDescriptor *selection) {}] animated:NO];
         else if ([feature isEqual:@"backup"] || [feature isEqual:@"compare"]) {
             NSArray *records = [WQMBackupStore allBackups];
@@ -868,6 +870,7 @@ static WQMAppSizeFilter WQMAppSizeFilterForModel(WQMAppModel *app)
         [UIAction actionWithTitle:WQML(@"BATCH_BACKUP", @"批量备份") image:[UIImage systemImageNamed:@"square.stack.3d.up"] identifier:nil handler:^(UIAction *action) { [weakSelf showBackupQueue]; }],
         [UIAction actionWithTitle:WQML(@"AUDIT_TOOL_TITLE", @"大文件与重复文件") image:[UIImage systemImageNamed:@"doc.on.doc"] identifier:nil handler:^(UIAction *action) { [weakSelf showFileAudit]; }],
         [UIAction actionWithTitle:WQML(@"GLOBAL_SEARCH_TITLE", @"全局文件搜索") image:[UIImage systemImageNamed:@"magnifyingglass"] identifier:nil handler:^(UIAction *action) { [weakSelf showGlobalSearch]; }],
+        [UIAction actionWithTitle:WQML(@"CONTAINERS_TITLE", @"共享容器") image:[UIImage systemImageNamed:@"box.truck.badge.clock"] identifier:nil handler:^(UIAction *action) { [weakSelf showContainers]; }],
     ]];
     self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"ellipsis.circle"] menu:tools];
     self.navigationItem.leftBarButtonItem.accessibilityLabel = WQML(@"APP_TOOLS", @"应用工具");
@@ -1151,6 +1154,11 @@ static WQMAppSizeFilter WQMAppSizeFilterForModel(WQMAppModel *app)
 - (void)showGlobalSearch
 {
     [self.navigationController pushViewController:[[WQMGlobalFileSearchViewController alloc] initWithApps:_apps] animated:YES];
+}
+
+- (void)showContainers
+{
+    [self.navigationController pushViewController:[[WQMContainersViewController alloc] init] animated:YES];
 }
 
 - (void)showSpaceLensForApp:(WQMAppModel *)app

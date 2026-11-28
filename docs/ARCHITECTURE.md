@@ -112,6 +112,49 @@ The visible app/extension version remains 0.4, with an increasing build number.
 and matches the Git tag, avoiding repeated update prompts from comparing 0.4
 against older 0.4.x releases.
 
+### Shared containers and extensions
+
+`WQMContainerOverviewService` answers "which containers exist besides the app
+I picked", and it answers it with evidence instead of names. Three sources are
+recorded separately and shown to the user: the signed entitlement of this build
+(`SecTaskCopyValueForEntitlement`), the container-manager query already used for
+grants, and the LaunchServices store. A missing source is reported as missing.
+
+Identity comes from the container label (`com.apple.containermanager.identifier`)
+or from the container-manager identifier for the path; the UUID path is only the
+resolution result and is never treated as an owner. `WQMContainerOverview`
+deduplicates twice: identical canonical paths (including the `/var` and
+`/private/var` aliases) collapse first, then containers that report the same
+`st_dev`/`st_ino`. Repeated sightings of one container therefore contribute one
+entry and one byte count.
+
+Ownership has three honest states:
+
+- **Verified** — this app's own App Group from its entitlement, or a membership
+  the system actually reported (several members becomes **Shared**).
+- **Suspected** — only a `group.<bundle id>` name that matches an installed app.
+  It is listed in its own section and is never counted as that app's owner.
+- **Unknown** — no readable membership source. On a non-jailbroken device other
+  apps' entitlements cannot be read and a group container reports only its own
+  group id, so this is the default for other apps' groups.
+
+Extensions are matched to a host app by bundle-identifier hierarchy, longest
+match first, and only when the host app container is present in the same scan;
+otherwise the host stays unknown instead of being guessed.
+
+Sizing reuses `wq_measure_tree_budgeted` with per-container caps (200,000 entries
+or 12 seconds) for shared groups and extension containers alike. A capped
+measurement is reported as a lower bound, and grants are dropped after each
+container so the process stays below the kernel's token limit. A container that
+was discovered but never opened is marked "not measured", not "unreadable";
+`unreadableCount` and `unknownSizeCount` only cover probed containers.
+
+The overview is read-only. Browsing lists and previews through the existing
+read-only file paths; the only outward action is exporting a copy of the entries
+the user selected, staged under `NSTemporaryDirectory()` and removed when the
+share sheet closes. Nothing writes into a shared container, and restoring one is
+still an open question rather than an implemented path.
+
 ### Identity checks
 
 Every destructive operation re-verifies, immediately before deletion:

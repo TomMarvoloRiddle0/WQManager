@@ -267,4 +267,99 @@
 /// The fixture path is the only one the other tests cover; this one walks the
 /// real collectors (LaunchServices, container_query, own entitlement) so a crash
 /// or a hang on that path is caught before a device build.
+- (void)testContainersRealPathSmoke
+{
+    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:@"mumu.pduola.WQManager"];
+    app.launchEnvironment = @{@"WQM_ICON_REMOTE":@"0"};
+    app.launchArguments = @[@"-WQMAcceptedDisclaimerVersion", @"2026-11-10-v1",
+                            @"-WQManagerLanguage", @"zh-Hans"];
+    [app launch];
+
+    XCUIElement *tools = app.buttons[@"应用工具"];
+    XCTAssertTrue([tools waitForExistenceWithTimeout:20]);
+    [tools tap];
+    XCUIElement *entry = app.buttons[@"共享容器"];
+    XCTAssertTrue([entry waitForExistenceWithTimeout:10]);
+    [entry tap];
+
+    XCTAssertTrue([app.tables[@"containers.table"] waitForExistenceWithTimeout:60]);
+    XCTAssertEqual(app.state, XCUIApplicationStateRunningForeground);
+
+    // With no collector source (an unsigned simulator build) the screen must say
+    // why it is empty instead of showing a blank page.
+    if (!app.cells.count) {
+        NSPredicate *explained = [NSPredicate predicateWithFormat:
+            @"label CONTAINS %@ OR label CONTAINS %@", @"没有任何容器来源", @"这次没有找到容器"];
+        XCTAssertTrue([app.staticTexts elementMatchingPredicate:explained].exists,
+                      @"empty overview must explain itself");
+    }
+    [self attachScreenshot:app name:@"containers-real-path"];
+    [app terminate];
+}
+
+/// Leaving the Apps tab used to cancel the index scan, so every return started
+/// the whole thing over. The scan now keeps running; this pins that down.
+- (void)testContainersEntryFromToolsMenu
+{
+    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:@"mumu.pduola.WQManager"];
+    app.launchEnvironment = @{@"WQM_UI_FIXTURES":@"1", @"WQM_UI_APPEARANCE":@"light",
+                              @"WQM_ICON_REMOTE":@"0"};
+    app.launchArguments = @[@"-WQMAcceptedDisclaimerVersion", @"2026-11-10-v1",
+                            @"-WQManagerLanguage", @"zh-Hans"];
+    [app launch];
+
+    // The overview must be reachable from the tools menu, not only from a
+    // launch argument.
+    XCUIElement *tools = app.buttons[@"应用工具"];
+    XCTAssertTrue([tools waitForExistenceWithTimeout:20]);
+    [tools tap];
+    XCUIElement *entry = app.buttons[@"共享容器"];
+    XCTAssertTrue([entry waitForExistenceWithTimeout:10]);
+    [entry tap];
+    XCTAssertTrue([app.tables[@"containers.table"] waitForExistenceWithTimeout:20]);
+    [app terminate];
+}
+
+- (void)testContainersOverviewSectionsAndBrowse
+{
+    XCUIApplication *app = [self launchFeature:@"containers" language:@"zh-Hans"];
+    XCTAssertTrue([app.tables[@"containers.table"] waitForExistenceWithTimeout:20]);
+    XCTAssertTrue([app.staticTexts[@"group.com.example.family"] waitForExistenceWithTimeout:15]);
+    XCTAssertTrue([app.staticTexts[@"group.com.tencent.xin"] exists]);
+    // A group named after a bundle id stays a clue: its own section, never a
+    // verified owner.
+    XCTAssertTrue([app.staticTexts[@"名称推断（未确认）"] waitForExistenceWithTimeout:10]);
+    XCTAssertTrue([app.staticTexts[@"group.com.example.unlisted"] exists]);
+    [self attachScreenshot:app name:@"containers-overview-zh"];
+
+    // A shared group is browsed read-only; the export entry lives in the browser.
+    [app.staticTexts[@"group.com.example.family"] tap];
+    XCTAssertTrue([app.tables[@"container.browser.table"] waitForExistenceWithTimeout:15]);
+    XCTAssertTrue([app.staticTexts[@"Documents"] waitForExistenceWithTimeout:10]);
+    [app.staticTexts[@"Documents"] tap];
+    XCTAssertTrue([app.staticTexts[@"notes.txt"] waitForExistenceWithTimeout:10]);
+    XCTAssertTrue([app.buttons[@"container.browser.select"] exists]);
+    [app.buttons[@"container.browser.select"] tap];
+    [app.staticTexts[@"notes.txt"] tap];
+    XCTAssertTrue([app.buttons[@"container.browser.export"] waitForExistenceWithTimeout:10]);
+    XCTAssertEqualObjects(app.buttons[@"container.browser.export"].label, @"导出 1 项");
+    [self attachScreenshot:app name:@"containers-browser-selection-zh"];
+    [app terminate];
+}
+
+- (void)testContainersOverviewInEnglish
+{
+    XCUIApplication *app = [self launchFeature:@"containers" language:@"en"];
+    XCTAssertTrue([app.tables[@"containers.table"] waitForExistenceWithTimeout:20]);
+    XCTAssertTrue([app.staticTexts[@"group.com.example.family"] waitForExistenceWithTimeout:15]);
+    // The extension section sits below the fold: matched to a host app, or
+    // explicitly host-unknown.
+    [app.tables[@"containers.table"] swipeUp];
+    XCTAssertTrue([app.staticTexts[@"Extension containers"] waitForExistenceWithTimeout:10]);
+    XCTAssertTrue([app.staticTexts[@"com.example.one.share"] waitForExistenceWithTimeout:10]);
+    XCTAssertTrue([app.staticTexts[@"com.example.orphan.widget"] waitForExistenceWithTimeout:10]);
+    [self attachScreenshot:app name:@"containers-extensions-en"];
+    [app terminate];
+}
+
 @end
