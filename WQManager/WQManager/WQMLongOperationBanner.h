@@ -15,6 +15,15 @@ NS_ASSUME_NONNULL_BEGIN
                          status:(nullable NSString *)status
                   cancelHandler:(nullable void (^)(void))cancelHandler;
 
+/// Same as -startOperationWithTitle:status:cancelHandler:, but reports failure
+/// silently instead of presenting the busy alert. Use it to restore a banner the
+/// user already knows about (a scan that kept running while another tab was
+/// visible); the caller keeps working without a banner when another operation
+/// owns it.
++ (BOOL)tryStartOperationWithTitle:(NSString *)title
+                            status:(nullable NSString *)status
+                     cancelHandler:(nullable void (^)(void))cancelHandler;
+
 @property (nonatomic, readonly, getter=isBusy) BOOL busy;
 
 - (void)showWithTitle:(NSString *)title status:(nullable NSString *)status;

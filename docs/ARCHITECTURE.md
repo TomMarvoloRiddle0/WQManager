@@ -290,6 +290,23 @@ previous list and prevents index/history persistence. Single-app refresh checks
 container identity before measuring, preserves the full-index timestamp, and
 does not append a whole-scan history sample. Index writes use a serial worker.
 
+Navigation is not a cancellation signal. Leaving the Apps tab or opening a detail
+page keeps a running scan alive, because the scan only reads container metadata;
+the summary keeps showing its live status, incoming rows are held back while the
+screen is off-window and flushed when it returns, and no second scan is started.
+Cancellation stays tied to the banner's Cancel button and to tearing the screen
+down, so a scan the user stopped is still the only scan that ends early.
+
+The banner is a lease, not a property of the screen. Leaving the Apps screen
+ends the lease, which hides the capsule and frees the app-wide long-operation
+gate for a backup or an export started on another tab; coming back takes a new
+lease only when the gate is free, and the summary shows the live scan either
+way. Ownership lives in a small lease object because a scan can outlive its view
+controller: `-end` runs at most once, and a lease that was already ended never
+hides a banner another operation has since taken over. Under `WQM_UI_FIXTURES`
+the capsule's activity indicator is not animated, because XCUITest waits for
+animations and would never manage to tap the tab bar while a scan is running.
+
 File catalogs sort once after indexing; queries stop at their result limit.
 The file screen debounces for 180 ms, searches on a serial worker, and rejects
 stale results by generation. Text/JSON reads and ImageIO thumbnail decoding run

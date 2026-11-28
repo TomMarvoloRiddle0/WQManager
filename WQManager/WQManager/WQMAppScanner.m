@@ -243,6 +243,23 @@ static dispatch_queue_t WQMScanQueue(void)
 
 #if DEBUG
         if ([NSProcessInfo.processInfo.environment[@"WQM_UI_FIXTURES"] boolValue]) {
+            // A deliberately slow fixture run, so UI tests can leave the tab
+            // mid-scan and prove the scan is not aborted by navigation.
+            NSTimeInterval slowScan =
+                [NSProcessInfo.processInfo.environment[@"WQM_UI_SLOW_SCAN"] doubleValue];
+            // Report once and then stay quiet: a progress callback ten times a
+            // second keeps the main thread churning, and XCUITest then refuses
+            // to tap anything until the operation ends — the exact interaction
+            // these tests need to perform mid-scan.
+            report(WQML(@"SCANNING_APPS", @"正在查找 App…"));
+            for (NSTimeInterval elapsed = 0; elapsed < slowScan; elapsed += 0.1) {
+                if (cancellation.isCancelled) {
+                    result.cancelled = YES;
+                    completion(result);
+                    return;
+                }
+                [NSThread sleepForTimeInterval:0.1];
+            }
             NSArray<NSArray *> *fixtures = @[
                 @[@"微信", @"com.tencent.xin", @(12884901888ULL)],
                 @[@"照片", @"com.apple.mobileslideshow", @(8697308774ULL)],

@@ -299,6 +299,64 @@
 
 /// Leaving the Apps tab used to cancel the index scan, so every return started
 /// the whole thing over. The scan now keeps running; this pins that down.
+- (void)testAppsScanSurvivesTabSwitch
+{
+    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:@"mumu.pduola.WQManager"];
+    app.launchEnvironment = @{@"WQM_UI_FIXTURES":@"1", @"WQM_UI_SLOW_SCAN":@"25",
+                              @"WQM_UI_SCAN_TAG":@"1", @"WQM_ICON_REMOTE":@"0"};
+    app.launchArguments = @[@"-WQMAcceptedDisclaimerVersion", @"2026-11-10-v1",
+                            @"-WQManagerLanguage", @"zh-Hans"];
+    [app launch];
+
+    XCTAssertTrue([app.tables[@"apps.table"] waitForExistenceWithTimeout:15]);
+
+    NSPredicate *firstScan = [NSPredicate predicateWithFormat:@"label CONTAINS %@", @"第1次扫描"];
+    NSPredicate *wechat = [NSPredicate predicateWithFormat:@"label CONTAINS %@", @"微信"];
+    XCTAssertTrue([[app.staticTexts matchingPredicate:firstScan].firstMatch waitForExistenceWithTimeout:20],
+                  @"the first scan must start");
+    XCTAssertFalse([[app.staticTexts matchingPredicate:wechat].firstMatch waitForExistenceWithTimeout:2],
+                   @"the fixture scan must still be running at this point");
+
+    // While the scan is on screen it owns the banner.
+    XCTAssertTrue([app.buttons[@"operation.banner"] waitForExistenceWithTimeout:5],
+                  @"a running scan shows its banner on the Apps screen");
+
+    // Walk away while the scan is still running.
+    XCUIElement *backupTab = app.buttons[@"备份"];
+    XCTAssertTrue([backupTab waitForExistenceWithTimeout:10]);
+    [backupTab tap];
+
+    XCTAssertTrue([app.tables[@"backups.table"] waitForExistenceWithTimeout:10],
+                  @"the tab switch must really happen");
+
+    [NSThread sleepForTimeInterval:1.0];
+    // Background means background: the scan capsule must not hover over the
+    // backups screen, and it must not hold the long-operation gate there.
+    XCTAssertFalse([app.buttons[@"operation.banner"] exists],
+                   @"the scan banner must not follow the user to another tab");
+    [app.buttons[@"应用"] tap];
+    XCTAssertTrue([app.tables[@"apps.table"] waitForExistenceWithTimeout:10]);
+    [NSThread sleepForTimeInterval:4.0];
+
+    // Still the first scan: leaving the tab must not have thrown the work away
+    // and started a second one, nor left the cancelled notice behind.
+    NSPredicate *secondScan = [NSPredicate predicateWithFormat:@"label CONTAINS %@", @"第2次扫描"];
+    NSPredicate *cancelled = [NSPredicate predicateWithFormat:@"label CONTAINS %@", @"更新已取消"];
+    XCTAssertTrue([[app.staticTexts matchingPredicate:firstScan].firstMatch waitForExistenceWithTimeout:5],
+                  @"the original scan must still be the running one");
+    XCTAssertFalse([app.staticTexts matchingPredicate:secondScan].firstMatch.exists,
+                   @"no scan restart on returning to the tab");
+    XCTAssertFalse([app.staticTexts matchingPredicate:cancelled].firstMatch.exists,
+                   @"leaving the tab must not cancel the scan");
+    XCTAssertTrue([app.buttons[@"operation.banner"] waitForExistenceWithTimeout:5],
+                  @"coming back re-takes the banner for the scan that is still running");
+
+    // The scan started once keeps going and lands its results.
+    XCTAssertTrue([[app.staticTexts matchingPredicate:wechat].firstMatch waitForExistenceWithTimeout:60],
+                  @"the scan started once must finish and fill the list");
+    [app terminate];
+}
+
 - (void)testContainersEntryFromToolsMenu
 {
     XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:@"mumu.pduola.WQManager"];

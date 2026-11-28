@@ -5,6 +5,17 @@
 @interface WQMBannerWindow : UIWindow
 @end
 
+#if DEBUG
+// XCUITest waits for animations, and a spinning indicator never settles, so a
+// fixture run could not tap the tab bar while an operation was in flight.
+static BOOL WQMBannerHidesSpinner(void)
+{
+    return [NSProcessInfo.processInfo.environment[@"WQM_UI_FIXTURES"] boolValue];
+}
+#else
+static BOOL WQMBannerHidesSpinner(void) { return NO; }
+#endif
+
 @implementation WQMBannerWindow
 
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event
@@ -42,17 +53,23 @@
 
 @implementation WQMLongOperationBanner
 
++ (BOOL)tryStartOperationWithTitle:(NSString *)title
+                            status:(NSString *)status
+                     cancelHandler:(void (^)(void))cancelHandler
+{
+    if (WQMLongOperationBanner.shared.isBusy) return NO;
+    [WQMLongOperationBanner.shared showWithTitle:title status:status cancelHandler:cancelHandler];
+    return YES;
+}
+
 + (BOOL)startOperationWithTitle:(NSString *)title
                          status:(NSString *)status
                   cancelHandler:(void (^)(void))cancelHandler
 {
-    if (WQMLongOperationBanner.shared.isBusy) {
-        [WQMAlertPresenter presentAlertWithTitle:WQML(@"OPERATION_BUSY_TITLE", @"有操作正在进行")
-                                         message:WQML(@"OPERATION_BUSY_MESSAGE", @"请等待当前操作完成后再试。")];
-        return NO;
-    }
-    [WQMLongOperationBanner.shared showWithTitle:title status:status cancelHandler:cancelHandler];
-    return YES;
+    if ([self tryStartOperationWithTitle:title status:status cancelHandler:cancelHandler]) return YES;
+    [WQMAlertPresenter presentAlertWithTitle:WQML(@"OPERATION_BUSY_TITLE", @"有操作正在进行")
+                                     message:WQML(@"OPERATION_BUSY_MESSAGE", @"请等待当前操作完成后再试。")];
+    return NO;
 }
 
 + (instancetype)shared
@@ -93,7 +110,7 @@
     self.window.hidden = NO;
     [self.window.rootViewController.view bringSubviewToFront:self.capsule];
     [self refreshLabels];
-    [self.spinner startAnimating];
+    if (!WQMBannerHidesSpinner()) [self.spinner startAnimating];
     [self.window layoutIfNeeded];
 
     if (wasHidden) {
@@ -187,6 +204,7 @@
     capsule.clipsToBounds = YES;
     capsule.isAccessibilityElement = YES;
     capsule.accessibilityTraits = UIAccessibilityTraitButton;
+    capsule.accessibilityIdentifier = @"operation.banner";
 
     UIVisualEffectView *blur = [[UIVisualEffectView alloc]
         initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial]];

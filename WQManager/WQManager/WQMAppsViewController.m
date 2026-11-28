@@ -417,6 +417,28 @@ static WQMAppSizeFilter WQMAppSizeFilterForModel(WQMAppModel *app)
 
 @end
 
+/// Tracks whether the index scan currently owns the global operation banner.
+/// The scan keeps running when the user leaves the screen, so it gives the
+/// banner back on the way out: the capsule must not hover over another tab and
+/// the long-operation gate must not block a backup from a different screen.
+/// Ownership lives in this object (not in the view controller) so a scan that
+/// outlives the controller still releases the banner exactly once.
+@interface WQMScanBannerLease : NSObject
+@property (nonatomic, readwrite, getter=isActive) BOOL active;
+- (void)end;
+@end
+
+@implementation WQMScanBannerLease
+
+- (void)end
+{
+    if (!self.active) return;
+    self.active = NO;
+    [WQMLongOperationBanner.shared hide];
+}
+
+@end
+
 @interface WQMAppsViewController () <UIAdaptivePresentationControllerDelegate>
 @property (nonatomic, strong, nullable) UIVisualEffectView *sheetBlurView;
 @end
@@ -438,6 +460,7 @@ static WQMAppSizeFilter WQMAppSizeFilterForModel(WQMAppModel *app)
     BOOL _presentedFixtureActions;
     BOOL _pushedFixtureLens;
     BOOL _pendingDataReload;
+    WQMScanBannerLease *_bannerLease;
     WQMAppSizeFilter _sizeFilter;
     WQMAppSourceFilter _sourceFilter;
     WQMAppSortOrder _sortOrder;
@@ -495,16 +518,38 @@ static WQMAppSizeFilter WQMAppSizeFilterForModel(WQMAppModel *app)
 {
     [NSNotificationCenter.defaultCenter removeObserver:self];
     [WQMAppIconService cancelPendingRequests];
+    [_bannerLease end];
+    if (_scanning) [_scanCancellation cancel];
 }
+
+#if DEBUG
+// The fixture scan runs on a timer; keeping the refresh spinner turning makes
+// XCUITest wait for the app to go idle, so a UI test could never reach the tab
+// bar while that scan is running. Production keeps the spinner.
+static BOOL WQMUIHidesFixtureSpinner(void)
+{
+    return [NSProcessInfo.processInfo.environment[@"WQM_UI_FIXTURES"] boolValue];
+}
+#else
+static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
+#endif
 
 - (void)viewWillAppear:(BOOL)animated
 {
     [super viewWillAppear:animated];
-    if (_scanning && _scanCancellation.isCancelled) [self scan];
     if (!_scanning && _cacheLoadedAt &&
         -[_cacheLoadedAt timeIntervalSinceNow] > 30 * 60) {
         [self scan];
     }
+    // Coming back to a scan that ran while the tab was hidden: pick up the
+    // status, the banner and the rows it produced instead of starting a
+    // second one.
+    if (_scanning) {
+        [self restoreScanBanner];
+        [self updateSummary];
+        if (!self.refreshControl.isRefreshing && !WQMUIHidesFixtureSpinner()) [self.refreshControl beginRefreshing];
+    }
+    [self flushDeferredListUpdates];
 }
 
 - (void)viewDidAppear:(BOOL)animated
@@ -568,8 +613,23 @@ static WQMAppSizeFilter WQMAppSizeFilterForModel(WQMAppModel *app)
     [super viewWillDisappear:animated];
     [self dismissSearchKeyboard];
     [WQMAppIconService cancelPendingRequests];
-    _pendingDataReload = NO;
-    if (_scanning) [_scanCancellation cancel];
+    // Opening a detail page or another tab is not a reason to throw away a
+    // read-only index refresh: it keeps running and the list fills in behind.
+    // The banner is handed back so it neither hovers over another tab nor
+    // blocks a backup from another screen; coming back re-takes it.
+    [_bannerLease end];
+}
+
+- (void)restoreScanBanner
+{
+    if (!_scanning || _bannerLease.isActive) return;
+    WQScanCancellation *cancellation = _scanCancellation;
+    BOOL taken = [WQMLongOperationBanner tryStartOperationWithTitle:WQML(@"SCANNING_APPS", @"正在查找 App…")
+                                                            status:[self taggedStatus:_status]
+                                                     cancelHandler:^{ [cancellation cancel]; }];
+    if (!taken) return;   // Another operation owns the banner; the summary still shows the scan.
+    if (!_bannerLease) _bannerLease = [WQMScanBannerLease new];
+    _bannerLease.active = YES;
 }
 
 - (void)dismissKeyboard:(__unused UITapGestureRecognizer *)gesture
@@ -632,6 +692,12 @@ static WQMAppSizeFilter WQMAppSizeFilterForModel(WQMAppModel *app)
 
 - (void)refreshApps
 {
+    if (_scanning) {
+        // A pull while the index scan runs must not invalidate the caches that
+        // scan is walking; keep the spinner showing the scan that exists.
+        if (!self.refreshControl.isRefreshing && !WQMUIHidesFixtureSpinner()) [self.refreshControl beginRefreshing];
+        return;
+    }
     [WQMAppIconService clearCache];
     wq_enumerate_invalidate();
     wq_display_names_reset_miss();
@@ -693,6 +759,9 @@ static WQMAppSizeFilter WQMAppSizeFilterForModel(WQMAppModel *app)
     if (_scanning) { [self.refreshControl endRefreshing]; return; }
     WQScanCancellation *gateCancellation = [WQScanCancellation new];
     if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"SCANNING_APPS", @"正在查找 App…") status:nil cancelHandler:^{ [gateCancellation cancel]; }]) { [self.refreshControl endRefreshing]; return; }
+    WQMScanBannerLease *lease = [WQMScanBannerLease new];
+    lease.active = YES;
+    _bannerLease = lease;
     [_scanCancellation cancel];
     WQScanCancellation *cancellation = gateCancellation;
     NSArray *previousApps = _apps;
@@ -705,8 +774,8 @@ static WQMAppSizeFilter WQMAppSizeFilterForModel(WQMAppModel *app)
         : WQML(@"SCANNING_APPS", @"正在查找 App…");
     _statusStale = NO;
     [_animatedApps removeAllObjects];
-    [_summaryView setApps:_apps status:_status scanning:YES stale:NO];
-    [self.refreshControl beginRefreshing];
+    [_summaryView setApps:_apps status:[self taggedStatus:_status] scanning:YES stale:NO];
+    if (!WQMUIHidesFixtureSpinner()) [self.refreshControl beginRefreshing];
     if (!_apps.count) [self.tableView reloadData];
 
     WQMAppScanner *scanner = [WQMAppScanner new];
@@ -717,16 +786,17 @@ static WQMAppSizeFilter WQMAppSizeFilterForModel(WQMAppModel *app)
         self->_status = status;
         self->_statusStale = NO;
         [self updateSummary];
-        [WQMLongOperationBanner.shared updateStatus:status];
+        if (self->_bannerLease.isActive) [WQMLongOperationBanner.shared updateStatus:status];
     } partial:^(NSArray<WQMAppModel *> *apps) {
         __strong typeof(weakSelf) self = weakSelf;
         if (!self || generation != self->_scanGeneration || cancellation.cancelled) return;
         self->_apps = apps;
         [self rebuildVisibleApps]; [self updateSummary]; [self reloadAppListForDataChange];
     } completion:^(WQMAppScanResult *result) {
-        [WQMLongOperationBanner.shared hide];
+        [lease end];
         __strong typeof(weakSelf) self = weakSelf;
         if (!self || generation != self->_scanGeneration) return;
+        if (self->_bannerLease == lease) self->_bannerLease = nil;
         if (result.cancelled) self->_apps = previousApps;
         self->_scanning = NO;
         self->_scanCancellation = nil;
@@ -783,7 +853,8 @@ static WQMAppSizeFilter WQMAppSizeFilterForModel(WQMAppModel *app)
 
 - (void)reloadAppListForDataChange
 {
-    if (self.tableView.isTracking || self.tableView.isDragging || self.tableView.isDecelerating) {
+    if (!self.view.window ||
+        self.tableView.isTracking || self.tableView.isDragging || self.tableView.isDecelerating) {
         _pendingDataReload = YES;
         return;
     }
@@ -810,7 +881,21 @@ static WQMAppSizeFilter WQMAppSizeFilterForModel(WQMAppModel *app)
 
 - (void)updateSummary
 {
-    [_summaryView setApps:_apps status:_status scanning:_scanning stale:_statusStale];
+    [_summaryView setApps:_apps status:[self taggedStatus:_status]
+                  scanning:_scanning stale:_statusStale];
+}
+
+/// UI tests need to see whether a scan was restarted or simply kept running.
+/// Off unless the test asks for it, and it never leaves DEBUG builds.
+- (NSString *)taggedStatus:(NSString *)status
+{
+#if DEBUG
+    if ([NSProcessInfo.processInfo.environment[@"WQM_UI_SCAN_TAG"] boolValue]) {
+        return [NSString stringWithFormat:@"%@ · 第%lu次扫描",
+                status, (unsigned long)_scanGeneration];
+    }
+#endif
+    return status;
 }
 
 - (void)updateFilterButtons
