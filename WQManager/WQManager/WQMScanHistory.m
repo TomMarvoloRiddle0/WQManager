@@ -20,6 +20,10 @@ static NSArray<NSDictionary *> *gWQMSnapshots;
     for (id row in stored) {
         if (![row isKindOfClass:NSDictionary.class] || ![row[@"Date"] isKindOfClass:NSDate.class] ||
             ![row[@"Apps"] isKindOfClass:NSDictionary.class]) continue;
+        // One unwritable or out-of-range date used to make the whole file fail to
+        // load, which silently emptied every history. Skip the bad row instead.
+        NSTimeInterval stamp = [row[@"Date"] timeIntervalSince1970];
+        if (!isfinite(stamp) || stamp < 0 || stamp > NSDate.date.timeIntervalSince1970 + 86400) continue;
         [result addObject:row];
     }
     gWQMSnapshots = result.count > 60 ? [result subarrayWithRange:NSMakeRange(result.count - 60, 60)] : [result copy];
@@ -56,8 +60,20 @@ static NSArray<NSDictionary *> *gWQMSnapshots;
         return samples;
     }
 }
++ (void)resetHistory
+{
+    @synchronized(self) {
+        gWQMSnapshots = nil;
+        [NSFileManager.defaultManager removeItemAtPath:self.storagePath error:NULL];
+    }
+}
 + (void)recordApps:(NSArray<WQMAppModel *> *)apps atDate:(NSDate *)date
 {
+    // Reject dates that cannot round-trip through a property list. A wrapped
+    // interval used to produce <date>2147483647-…</date>, which made the whole
+    // history unreadable and silently empty.
+    NSTimeInterval stamp = [date isKindOfClass:NSDate.class] ? date.timeIntervalSince1970 : NAN;
+    if (!isfinite(stamp) || stamp <= 0 || stamp > NSDate.date.timeIntervalSince1970 + 86400) return;
     @synchronized(self) {
         NSMutableDictionary *entries = [NSMutableDictionary new];
         for (WQMAppModel *app in apps) {

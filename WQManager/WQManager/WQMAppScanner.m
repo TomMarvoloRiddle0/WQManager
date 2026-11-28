@@ -296,13 +296,25 @@ static dispatch_queue_t WQMScanQueue(void)
                 }
                 [apps addObject:app];
             }
+            // A fixture run must not inherit the history a previous run left in
+            // the container: the same six seeded samples are what makes the trend
+            // chart and its delta predictable.
+            static BOOL resetFixtureHistory;
+            if (!resetFixtureHistory) {
+                resetFixtureHistory = YES;
+                [WQMScanHistory resetHistory];
+            }
             if (NSProcessInfo.processInfo.environment[@"WQM_UI_FEATURE"].length &&
                 [WQMScanHistory samplesForApp:apps.firstObject].count == 0) {
                 WQMAppModel *first = apps.firstObject;
                 unsigned long long original = first.dataSize;
                 for (NSUInteger index = 0; index < 6; index++) {
                     first.dataSize = original - (6 - index) * 100ULL * 1024 * 1024;
-                    [WQMScanHistory recordApps:apps atDate:[NSDate dateWithTimeIntervalSinceNow:-3600 * (6 - index)]];
+                    // Keep the arithmetic in floating point: `-3600 * (6 - index)` mixes
+                    // a signed literal with an unsigned count and wraps into a date
+                    // far past 2038, which the plist writer then cannot serialise.
+                    NSTimeInterval offset = -3600.0 * (NSTimeInterval)(6 - index);
+                    [WQMScanHistory recordApps:apps atDate:[NSDate dateWithTimeIntervalSinceNow:offset]];
                 }
                 first.dataSize = original;
             }

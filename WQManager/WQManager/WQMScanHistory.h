@@ -14,5 +14,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// window start. nil when the series has only one sample inside the window.
 + (nullable NSNumber *)changeForApp:(WQMAppModel *)app overDays:(NSInteger)days;
 + (void)setStoragePathForTesting:(nullable NSString *)path;
+/// Drops every recorded snapshot. UI fixtures call this so a run starts from a
+/// known history instead of whatever an earlier run left in the container.
++ (void)resetHistory;
 @end
 NS_ASSUME_NONNULL_END
