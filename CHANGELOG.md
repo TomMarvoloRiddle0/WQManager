@@ -4,6 +4,31 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning once it reaches 1.0.
 
+## [Unreleased]
+
+## [0.5.1] — 2026-11-28
+
+Version 0.5.1, build 5. The build number stays monotonic across the 0.5 line,
+so installing this over build 4 is an update rather than a downgrade.
+
+### Added
+
+- Read-only overview of shared (App Group) and extension containers, split by
+  evidence: verified, name-only, unknown, extensions. One row per container
+  identity; browsing and selection export only.
+- Directory snapshots: record a metadata-only snapshot per app, compare the
+  newest two for folder growth, and open Space Lens at the folder.
+
+### Fixed
+
+- The Apps index scan keeps running when you switch tabs or open a detail page,
+  and hands the progress banner back so it no longer hovers over another screen
+  or blocks an operation started there.
+- The structured-file inspector picks the format from the file header, cancel
+  actually stops a working copy, and a page past the end reports the last page.
+- Storage details show the newest measured size and break the trend at coverage
+  changes instead of reporting them as growth.
+
 ## [0.5.0] — 2026-11-18
 
 The app and share extension display version **0.5**, build **1**. The internal

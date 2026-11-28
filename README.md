@@ -148,6 +148,11 @@ Everything is local. No account, no analytics, no cloud.
   over the last 7 days, plus the retained snapshot history.
 - History keeps at most 60 snapshots; a changed container or a missing
   measurement starts a new series. Growth is not reclaimable space.
+- The detail screen's "Folders" action records a metadata-only directory
+  snapshot (relative paths, sizes and modification times) and compares folder
+  sizes and file additions/removals between the newest two records, linking into
+  Space Lens. Two records per app; incomplete reads, exceeded caps or a changed
+  container produce no conclusion, and changes are not cleanup suggestions.
 
 ### History
 
@@ -162,6 +167,15 @@ Everything is local. No account, no analytics, no cloud.
 - Chinese (Simplified) and English, switchable in Settings.
 - Light, high-contrast, large-type-friendly layout with Dynamic Type support.
 - Legal gate, safety documentation and third-party credits built in.
+
+## New in 0.5.1
+
+- Shared containers: read-only overview of App Group and extension containers,
+  one row per container identity, with the evidence behind every owner and an
+  explicit "unknown" section.
+- Directory snapshots: compare the newest two per app to locate folder growth.
+- The Apps scan keeps running when you leave the tab, and its progress banner no
+  longer follows you to other screens.
 
 ## New in 0.5.0
 
@@ -220,9 +234,13 @@ Everything is local. No account, no analytics, no cloud.
 - File search filters a sorted index on a worker queue after a 180 ms debounce.
   Text/JSON reads and thumbnail decoding also run off the main thread; image
   previews are capped at 4096 pixels.
-- Open `.plist`, `.db`, `.sqlite` or `.sqlite3` from file preview to make a private
-  working copy. Close the source app first. Binary/XML plist trees show 200 items
-  per page; SQLite exposes ordinary tables, schema and 100-row pages.
+- Open a plist or SQLite database from file preview to make a private working
+  copy. The header decides the format, so `.plist`, `.db`, `.sqlite`, `.sqlite3`,
+  `.sqlitedb` and extensionless databases such as `Envelope Index` all work.
+  Close the source app first and keep the screen open while copying: the banner
+  can cancel a copy at any point and drops the partial workspace. Binary/XML
+  plist trees show 200 items per page; SQLite exposes ordinary tables, schema and
+  100-row pages, and past-the-end pages are reported as the last page.
 - Limits: plist 8 MiB; database + WAL 512 MiB; values 4 KiB, BLOB size summaries.
   Export one selected table as CSV, up to 10,000 rows / 16 MiB using those same
   value bounds. Changing inputs and active rollback journals stop inspection;
@@ -250,7 +268,7 @@ cache; diagnostics do not write to the target app or start a full-disk scan.
 The share button exports a local JSON report with environment evidence, failure
 stages and numeric error codes, excluding app names, bundle IDs, paths, tokens,
 raw logs and file contents. Simulator and synthetic samples are explicitly
-marked. The displayed version is 0.5, build 1; release revisions remain
+marked. The displayed version is 0.5.1, build 5; release revisions remain
 available for tags and update checks.
 
 ## Icons on stock iOS
