@@ -10,7 +10,7 @@
                        environment:(NSDictionary<NSString *, NSString *> *)environment
 {
     self.continueAfterFailure = NO;
-    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:@"com.huanghongshuai.WQManager"];
+    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:@"mumu.pduola.WQManager"];
     NSMutableDictionary *launchEnvironment = [@{@"WQM_UI_FIXTURES":@"1", @"WQM_UI_FEATURE":feature,
         @"WQM_UI_APPEARANCE":[language isEqual:@"en"] ? @"dark" : @"light", @"WQM_ICON_REMOTE":@"0"} mutableCopy];
     [launchEnvironment addEntriesFromDictionary:environment];
@@ -98,7 +98,7 @@
 }
 - (void)testAppActionPanelExpandsMoreTools
 {
-    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:@"com.huanghongshuai.WQManager"];
+    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:@"mumu.pduola.WQManager"];
     app.launchEnvironment = @{@"WQM_UI_FIXTURES":@"1", @"WQM_UI_ACTION_PANEL":@"1",
         @"WQM_UI_APPEARANCE":@"light", @"WQM_ICON_REMOTE":@"0"};
     app.launchArguments = @[@"-WQMAcceptedDisclaimerVersion", @"2026-11-10-v1", @"-WQManagerLanguage", @"zh-Hans"];
@@ -291,7 +291,7 @@
 /// or a hang on that path is caught before a device build.
 - (void)testContainersRealPathSmoke
 {
-    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:@"com.huanghongshuai.WQManager"];
+    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:@"mumu.pduola.WQManager"];
     app.launchEnvironment = @{@"WQM_ICON_REMOTE":@"0"};
     app.launchArguments = @[@"-WQMAcceptedDisclaimerVersion", @"2026-11-10-v1",
                             @"-WQManagerLanguage", @"zh-Hans"];
@@ -332,7 +332,7 @@
 /// the whole thing over. The scan now keeps running; this pins that down.
 - (void)testAppsScanSurvivesTabSwitch
 {
-    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:@"com.huanghongshuai.WQManager"];
+    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:@"mumu.pduola.WQManager"];
     app.launchEnvironment = @{@"WQM_UI_FIXTURES":@"1", @"WQM_UI_SLOW_SCAN":@"25",
                               @"WQM_UI_SCAN_TAG":@"1", @"WQM_ICON_REMOTE":@"0"};
     app.launchArguments = @[@"-WQMAcceptedDisclaimerVersion", @"2026-11-10-v1",
@@ -390,7 +390,7 @@
 
 - (void)testContainersEntryFromToolsMenu
 {
-    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:@"com.huanghongshuai.WQManager"];
+    XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:@"mumu.pduola.WQManager"];
     app.launchEnvironment = @{@"WQM_UI_FIXTURES":@"1", @"WQM_UI_APPEARANCE":@"light",
                               @"WQM_ICON_REMOTE":@"0"};
     app.launchArguments = @[@"-WQMAcceptedDisclaimerVersion", @"2026-11-10-v1",

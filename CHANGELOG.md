@@ -6,14 +6,6 @@ semantic versioning once it reaches 1.0.
 
 ## [Unreleased]
 
-### Changed
-
-- The app and the share extension now use `com.huanghongshuai.WQManager` and
-  `.Share`. The previous `mumu.pduola.*` identifiers belong to another team, so
-  this team could neither register them nor sign them. The App Group keeps its
-  name, so a build signed with this team reads the same shared container as
-  before; installs under the old identifier stay separate apps.
-
 ## [0.6.0] — 2026-11-28
 
 Version 0.6.0, build 6. Adds shared-container cleanup — the second half of

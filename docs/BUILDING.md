@@ -13,8 +13,8 @@
 
 | Item | Value |
 |---|---|
-| Main app bundle ID | `com.huanghongshuai.WQManager` |
-| Share extension bundle ID | `com.huanghongshuai.WQManager.Share` |
+| Main app bundle ID | `mumu.pduola.WQManager` |
+| Share extension bundle ID | `mumu.pduola.WQManager.Share` |
 | App Group | `group.mumu.wqmanager` |
 | Scheme | `WQManager` |
 | Deployment target | `26.0` |
@@ -44,7 +44,7 @@ Install and launch:
 ```sh
 xcrun simctl install booted \
   /tmp/WQManager-DerivedData/Build/Products/Debug-iphonesimulator/WQManager.app
-xcrun simctl launch booted com.huanghongshuai.WQManager
+xcrun simctl launch booted mumu.pduola.WQManager
 ```
 
 On the simulator the sandbox is mostly disabled, so container access and some
@@ -92,27 +92,9 @@ Verify on the device instead of guessing:
 - **Settings → Access diagnostics** reports `AppGroupEntitlementCount`,
   `AppGroupIdentifiers` and `UsableAppGroup`.
 
-To keep the group, sign with an account that already holds it. On this project
-that is Xcode automatic signing with team `CV5JBJWP3N`: the group
-`group.mumu.wqmanager` is registered there, so a plain device build with
-`-allowProvisioningUpdates` puts it into the managed profile for both targets:
-
-```sh
-xcodebuild -project WQManager/WQManager.xcodeproj -scheme WQManager \
-  -configuration Release -sdk iphoneos -allowProvisioningUpdates \
-  DEVELOPMENT_TEAM=CV5JBJWP3N build
-```
-
-Two limits come with that account:
-
-- It is a personal team, so App Groups are allowed for **development** builds
-  only and the managed profile expires after seven days. Re-run the command or
-  rebuild in Xcode before it lapses.
-- A bundle identifier belongs to one team globally. `mumu.pduola.WQManager`
-  belongs to another team, so this one cannot register it; the project uses
-  `com.huanghongshuai.WQManager` and `.Share` instead. If those are taken too,
-  change `PRODUCT_BUNDLE_IDENTIFIER` for both targets — the App Group name is
-  independent of the bundle identifier and can stay `group.mumu.wqmanager`.
+To keep the group: register `group.mumu.wqmanager` in the developer account,
+enable it on both bundle identifiers, download a fresh profile, and sign both
+the app and the share extension with it.
 
 ## IPA naming
 
@@ -224,7 +206,7 @@ Stale identity data after an app update is handled by re-scanning.
 ## UI regression tests
 
 Install a Debug simulator build first. The UI suite uses an already installed
-`com.huanghongshuai.WQManager` app and synthetic files under its `tmp/WQMContainerFixture`.
+`mumu.pduola.WQManager` app and synthetic files under its `tmp/WQMContainerFixture`.
 It never scans real app data. Supply a booted simulator UDID:
 
 ```sh
