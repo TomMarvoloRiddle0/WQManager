@@ -18,7 +18,7 @@
 | App Group | `group.mumu.wqmanager` |
 | Scheme | `WQManager` |
 | Deployment target | `26.0` |
-| Marketing version | `0.6.0` (build `6`, release revision `0.6.0`) |
+| Marketing version | `0.6.1` (build `7`, release revision `0.6.1`) |
 
 If you fork the project, change the bundle identifiers, the App Group, and the
 entitlements of **both** targets to your own values. The app and the share
@@ -96,18 +96,46 @@ To keep the group: register `group.mumu.wqmanager` in the developer account,
 enable it on both bundle identifiers, download a fresh profile, and sign both
 the app and the share extension with it.
 
-## IPA naming
+#### Who signs, and with what
 
-IPA filenames must match the assets on GitHub. Use the marketing version and
-the current build number, not the release tag or a feature suffix:
+This repository ships unsigned IPAs and signs them with `ldid` for installation.
+There is no certificate, no provisioning profile, and no App ID registration in
+the loop, so the bundle identifier never changes and nothing expires.
 
-```text
-WQManager-<marketing>-build<build>-unsigned.ipa
-WQManager-<marketing>-build<build>-dev.ipa
+```bash
+scripts/sign_ldid.sh dist/WQManager-<version>-build<n>-unsigned.ipa [app-group]
 ```
 
-Example for 0.6.0 build 6: `WQManager-0.6.0-build6-unsigned.ipa`. Do not use names
-such as `WQManager-0.5.0-beta-dev.ipa`.
+The script signs each extension first, then the app, writes
+`dist/WQManager-<version>-build<n>-ldid.ipa`, and refuses to finish unless
+`ldid -e` shows `application-groups` in both binaries.
+
+An unsigned package has no entitlements at all (`codesign -d --entitlements :-`
+answers "code object is not signed at all"), so `ldid` must be handed an
+entitlements file with `-S`. Without it the signature is empty, the sandbox
+refuses `/private/var/mobile/Containers/Shared/AppGroup`, and the shared
+container screen shows zero groups. This is the whole difference from projects
+whose published IPA is already signed: a re-signing tool inherits their
+entitlements and this package has none to inherit.
+
+Fake signing does not validate the App Group against a profile, so the string
+may be any group name. Keep `group.mumu.wqmanager` because the recycle bin and
+the share inbox are compiled against it; a different name makes the bin fall
+back to the app's own sandbox and leaves the inbox empty. To make shared
+containers visible the signature needs the key, and the app then lists every
+container on the device.
+
+## IPA naming
+
+An IPA is named after the marketing version and nothing else:
+
+```text
+WQManager-<marketing>.ipa
+```
+
+Example: `WQManager-0.6.1.ipa`. No build number, no `-unsigned`, no `-ldid`, no
+`-dev`, no feature suffix — the file is signed with ldid right after the build,
+so one artefact covers installation and the GitHub release.
 
 ## Tests
 

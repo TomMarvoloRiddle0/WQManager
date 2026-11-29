@@ -115,10 +115,29 @@ against older 0.4.x releases.
 ### Shared containers and extensions
 
 `WQMContainerOverviewService` answers "which containers exist besides the app
-I picked", and it answers it with evidence instead of names. Three sources are
-recorded separately and shown to the user: the signed entitlement of this build
-(`SecTaskCopyValueForEntitlement`), the container-manager query already used for
-grants, and the LaunchServices store. A missing source is reported as missing.
+I picked". The group list is the union of two things: the group parent directory
+(`/private/var/mobile/Containers/Shared/AppGroup`, which a token makes listable
+and which returns container names, not paths) and the group paths the
+LaunchServices store names. On a device with 244 groups both sources agree, and
+the screen shows all of them — the container manager query (class 7) adds
+nothing beyond this build's own group on the current runtime.
+
+Ownership is a separate question from existence. Only the group named in this
+build's entitlement is `Verified`; a `group.<bundle id>` name with that app
+installed is `Suspected`; everything else is `Unknown` with
+`NoMembershipSource`. That verdict is what gates cleanup, so listing every
+container never widens what can be deleted.
+
+`WQManager/WQManager/WQMAccessDiagnostics.m`-style evidence is also available on
+a signed install: setting the `WQMContainerReport` default writes
+`Caches/container-report.json` with the raw sources and the resulting entries,
+which `devicectl device copy from --domain-type appDataContainer` retrieves
+without a debugger.
+
+Sources are recorded separately and shown to the user: the signed entitlement of
+this build (`SecTaskCopyValueForEntitlement`), the container-manager query already
+used for grants, and the LaunchServices store. A missing source is reported as
+missing, never implied.
 
 Identity comes from the container label (`com.apple.containermanager.identifier`)
 or from the container-manager identifier for the path; the UUID path is only the
@@ -162,6 +181,15 @@ share sheet closes. Nothing writes into a shared container, and restoring one is
 still an open question rather than an implemented path.
 
 ### Cleaning a shared container
+
+Cleanup is gated by capability, not by ownership. On device, `open(..., O_CREAT |
+O_EXCL)` plus `unlink` inside a foreign App Group returned errno 0, so the
+filesystem (through the container token) does allow it. Ownership cannot be
+proven for those containers, so the browser states the risk in the footer and in
+the confirmation instead of pretending to know the owner: the files go to the
+WQManager recycle bin and can be restored from there. There is one code path for
+every trigger: the long-press context menu builds the same single-row batch the
+selection bar would, and both call `confirmMoveToTrashForRows:`.
 
 Cleanup is gated on the entitlement, not on a guess. Only the App Group this
 build declares is writable: its row is marked "can clean up", the browser offers

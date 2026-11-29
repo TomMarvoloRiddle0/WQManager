@@ -4,7 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning once it reaches 1.0.
 
-## [Unreleased]
+## [0.6.1] — 2026-11-29
+
+### Added
+- 共享容器列出全机的 App Group：每个容器带真实标识符与大小，测试设备 244 个。归属仍只对本构建验证。
+- 任意可读的共享容器都能清理，别人的容器先提示共用情况再移入回收站；长按单项可直接移到回收站。
+
+### Fixed
+- 编辑态第一行的勾选圆圈现在会显示，选中状态对 VoiceOver 可见。
+
+### Changed
+- 发布包改用 ldid 签名并携带 App Group，bundle id 保持 `mumu.pduola.WQManager`。
 
 ## [0.6.0] — 2026-11-28
 

@@ -168,13 +168,12 @@ Everything is local. No account, no analytics, no cloud.
 - Light, high-contrast, large-type-friendly layout with Dynamic Type support.
 - Legal gate, safety documentation and third-party credits built in.
 
-## New in 0.6.0
+## New in 0.6.1
 
-- Shared containers can be cleaned up when this build owns the App Group: select
-  items, confirm, and they move to the recycle bin where they can be restored.
-  Containers we cannot prove membership for stay read-only.
-- The storage trend chart colours growth red and shrinkage green, prints the
-  newest size and the latest delta, and thins long histories.
+- Shared containers now list every App Group on the device. An unsigned package
+  carries no entitlements, and older builds also asked the wrong source and
+  treated a group identifier as a path, so the list stayed empty even after
+  signing.
 
 ## New in 0.5.1
 
@@ -276,7 +275,7 @@ cache; diagnostics do not write to the target app or start a full-disk scan.
 The share button exports a local JSON report with environment evidence, failure
 stages and numeric error codes, excluding app names, bundle IDs, paths, tokens,
 raw logs and file contents. Simulator and synthetic samples are explicitly
-marked. The displayed version is 0.6.0, build 6; release revisions remain
+marked. The displayed version is 0.6.1, build 7; release revisions remain
 available for tags and update checks.
 
 ## Icons on stock iOS
