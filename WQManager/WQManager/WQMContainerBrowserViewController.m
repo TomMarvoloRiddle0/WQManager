@@ -144,6 +144,11 @@
         ? WQML(@"BROWSER_FOLDER", @"文件夹")
         : WQMFormatBytes([row[@"bytes"] unsignedLongLongValue]);
     cell.detailTextLabel.textColor = WQMTheme.textSecondaryColor;
+    // The loading and empty placeholders above turn selection off and let the
+    // subtitle wrap; cells are reused, so a data row must put both back or the
+    // first rows keep the placeholder look and never show the edit-mode check.
+    cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+    cell.detailTextLabel.numberOfLines = 1;
     cell.accessoryType = isDirectory ? UITableViewCellAccessoryDisclosureIndicator : UITableViewCellAccessoryNone;
     cell.accessibilityIdentifier = [NSString stringWithFormat:@"container.browser.row.%ld", (long)indexPath.row];
 
@@ -174,6 +179,18 @@
             [weakSelf previewFile:path name:name];
         }]];
     }
+    // Long press is the fast path: deleting one item must not require entering
+    // selection mode first. The same confirm-plus-recycle-bin flow runs as for a
+    // batch, so there is exactly one code path for both entry points.
+    if (self.cleanupAllowed) {
+        UIAction *trash = [UIAction actionWithTitle:WQML(@"BROWSER_MOVE_TO_TRASH", @"移到回收站")
+                                              image:[UIImage systemImageNamed:@"trash"]
+                                         identifier:nil handler:^(__unused UIAction *action) {
+            [weakSelf confirmMoveToTrashForRows:@[row]];
+        }];
+        trash.attributes = UIMenuElementAttributesDestructive;
+        [actions addObject:trash];
+    }
     [actions addObject:[UIAction actionWithTitle:isDirectory ? WQML(@"BROWSER_EXPORT_FOLDER", @"导出此文件夹")
                                                                       : WQML(@"BROWSER_EXPORT_ITEM", @"导出")
                                            image:[UIImage systemImageNamed:@"square.and.arrow.up"]
@@ -202,20 +219,39 @@
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section
 {
     NSMutableArray<NSString *> *lines = [NSMutableArray array];
-    [lines addObject:self.cleanupAllowed
-        ? WQML(@"BROWSER_FOOTER_CLEANUP",
-               @"这个容器属于本 App：选中后可以移到回收站，随时能还原。回收站放在 WQManager 自己的 App Group 里。")
-        : WQML(@"BROWSER_FOOTER_READONLY", @"只读浏览：不会写入、删除或恢复共享容器里的内容。")];
+    if (self.cleanupAllowed && self.foreignContainer) {
+        [lines addObject:WQML(@"BROWSER_FOOTER_FOREIGN",
+            @"这个容器属于别的 App：选中后同样能移到回收站，但对方 App 会立刻看不到这些文件。")];
+    } else if (self.cleanupAllowed) {
+        [lines addObject:WQML(@"BROWSER_FOOTER_CLEANUP",
+            @"这个容器属于本 App：选中后可以移到回收站，随时能还原。回收站放在 WQManager 自己的 App Group 里。")];
+    } else {
+        [lines addObject:WQML(@"BROWSER_FOOTER_READONLY",
+            @"只读浏览：不会写入、删除或恢复共享容器里的内容。")];
+    }
     if (self.loadError.length) [lines addObject:self.loadError];
     NSString *hint = wq_permission_hint(self.path, NO);
     if (hint.length && self.loadError.length) [lines addObject:hint];
     return [lines componentsJoinedByString:@"\n"];
 }
 
+- (void)tableView:(UITableView *)tableView didDeselectRowAtIndexPath:(NSIndexPath *)indexPath
+{
+    if (tableView.isEditing) {
+        UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
+        cell.accessibilityValue = nil;
+        cell.accessibilityTraits &= ~UIAccessibilityTraitSelected;
+        [self updateNavigationItems];
+    }
+}
+
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath
 {
     if (!self.entries.count) return;
     if (tableView.isEditing) {
+        UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
+        cell.accessibilityValue = WQML(@"BROWSER_SELECTED", @"已选中");
+        cell.accessibilityTraits |= UIAccessibilityTraitSelected;
         [self updateNavigationItems];
         return;
     }
@@ -227,15 +263,11 @@
             [[WQMContainerBrowserViewController alloc] initWithRootPath:row[@"path"] title:row[@"name"]];
         // The capability belongs to the container, not to one level of it.
         child.cleanupAllowed = self.cleanupAllowed;
+        child.foreignContainer = self.foreignContainer;
         [self.navigationController pushViewController:child animated:YES];
         return;
     }
     [self previewFile:row[@"path"] name:row[@"name"]];
-}
-
-- (void)tableView:(UITableView *)tableView didDeselectRowAtIndexPath:(NSIndexPath *)indexPath
-{
-    [self updateNavigationItems];
 }
 
 - (void)previewFile:(NSString *)path name:(NSString *)name
@@ -271,23 +303,26 @@
         return;
     }
     NSUInteger count = self.tableView.indexPathsForSelectedRows.count;
+    NSString *exportTitle = count
+        ? [NSString stringWithFormat:WQML(@"BROWSER_EXPORT_COUNT", @"导出 %lu 项"), (unsigned long)count]
+        : WQML(@"BROWSER_EXPORT", @"导出");
     if (self.cleanupAllowed) {
         // Two buttons: the destructive one stays on the right, exporting a copy
-        // next to it. Cleanup is only offered for a group this build owns.
+        // next to it. Cleanup needs a readable container and a verified write,
+        // not ownership: the sandbox allows both and the owner is unprovable.
         UIBarButtonItem *trash = [self trashItemForCount:count];
         UIBarButtonItem *export = [[UIBarButtonItem alloc]
-            initWithTitle:WQML(@"BROWSER_EXPORT", @"导出")
+            initWithImage:[UIImage systemImageNamed:@"square.and.arrow.up"]
                     style:UIBarButtonItemStylePlain
                    target:self action:@selector(exportSelection)];
         export.enabled = count > 0 && !self.exporting;
+        export.accessibilityLabel = exportTitle;
         export.accessibilityIdentifier = @"container.browser.export";
         self.navigationItem.rightBarButtonItems = @[trash, export];
     } else {
         UIBarButtonItem *export = [[UIBarButtonItem alloc]
-            initWithTitle:count ? [NSString stringWithFormat:WQML(@"BROWSER_EXPORT_COUNT", @"导出 %lu 项"),
-                                   (unsigned long)count]
-                                : WQML(@"BROWSER_EXPORT", @"导出")
-                    style:UIBarButtonItemStyleDone target:self action:@selector(exportSelection)];
+            initWithTitle:exportTitle style:UIBarButtonItemStyleDone
+                   target:self action:@selector(exportSelection)];
         export.enabled = count > 0 && !self.exporting;
         export.accessibilityIdentifier = @"container.browser.export";
         self.navigationItem.rightBarButtonItem = export;
@@ -345,12 +380,16 @@
     NSString *title = count
         ? [NSString stringWithFormat:WQML(@"BROWSER_TRASH_COUNT", @"移到回收站 %lu 项"), (unsigned long)count]
         : WQML(@"BROWSER_MOVE_TO_TRASH", @"移到回收站");
-    UIBarButtonItem *item = [[UIBarButtonItem alloc] initWithTitle:title
-                                                            style:UIBarButtonItemStyleDone
-                                                           target:self
-                                                           action:@selector(confirmMoveSelectionToTrash)];
+    // A symbol instead of a long title: two text items in an editing bar push
+    // the destructive action into the overflow menu, where it is easy to miss.
+    UIBarButtonItem *item = [[UIBarButtonItem alloc]
+        initWithImage:[UIImage systemImageNamed:@"trash"]
+                style:UIBarButtonItemStyleDone
+               target:self
+               action:@selector(confirmMoveSelectionToTrash)];
     item.tintColor = WQMTheme.dangerColor;
     item.enabled = count > 0;
+    item.accessibilityLabel = title;
     item.accessibilityIdentifier = @"container.browser.trash";
     return item;
 }
@@ -371,6 +410,12 @@
     if (!self.cleanupAllowed) return;
     NSArray<NSDictionary<NSString *, id> *> *rows = [self selectedRows];
     if (!rows.count) return;
+    [self confirmMoveToTrashForRows:rows];
+}
+
+- (void)confirmMoveToTrashForRows:(NSArray<NSDictionary<NSString *, id> *> *)rows
+{
+    if (!self.cleanupAllowed || !rows.count) return;
 
     unsigned long long bytes = 0;
     BOOL folder = NO;
@@ -383,11 +428,17 @@
 
     NSString *title = [NSString stringWithFormat:WQML(@"BROWSER_TRASH_TITLE", @"将 %lu 项移到回收站？"),
                        (unsigned long)rows.count];
-    NSString *body = [NSString stringWithFormat:
-                      WQML(@"BROWSER_TRASH_MESSAGE",
-                           @"从「%@」移出约 %@。这个容器可能被其他 App 共用，移走之后它们读同一目录也会立即看不到。"
-                           @"项目进入 WQManager 的回收站，可以还原。"),
-                      self.title, WQMFormatBytes(bytes)];
+    NSString *body = self.foreignContainer
+        ? [NSString stringWithFormat:
+           WQML(@"BROWSER_TRASH_FOREIGN_MESSAGE",
+                @"「%@」属于别的 App，不是本 App 的容器。移走约 %@ 之后，对方 App 会立即看不到这些文件；"
+                @"内容会进 WQManager 的回收站，可以还原。"),
+           self.title, WQMFormatBytes(bytes)]
+        : [NSString stringWithFormat:
+           WQML(@"BROWSER_TRASH_MESSAGE",
+                @"从「%@」移出约 %@。这个容器可能被其他 App 共用，移走之后它们读同一目录也会立即看不到。"
+                @"项目进入 WQManager 的回收站，可以还原。"),
+           self.title, WQMFormatBytes(bytes)];
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:title
                                                                   message:body
                                                            preferredStyle:UIAlertControllerStyleAlert];

@@ -17,6 +17,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// stays read-only: we cannot prove which apps read it, so moving files out of it
 /// would be a guess rather than a cleanup.
 @property (nonatomic) BOOL cleanupAllowed;
+/// YES when the container belongs to another app. Cleanup is still possible
+/// because the sandbox allows it, but the confirmation says so out loud.
+@property (nonatomic) BOOL foreignContainer;
 
 - (instancetype)initWithRootPath:(NSString *)path title:(NSString *)title;
 - (instancetype)initWithStyle:(UITableViewStyle)style NS_UNAVAILABLE;

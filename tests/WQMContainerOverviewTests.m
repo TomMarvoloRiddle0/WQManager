@@ -270,10 +270,22 @@ int main(void) { @autoreleasepool {
               @"a probed but unreadable extension is counted");
     }
 
-    // Shared groups are always probed by the collector.
+    // Shared groups are probed when the collector opened them, and honest about
+    // never having looked when it ran out of time on a large device.
     {
         WQMContainerOverview *overview = Build(nil, nil, @[Group(@"/g/one", @"group.one", 5)], nil, nil, nil);
         Check(overview.entries.firstObject.probed, @"a measured shared group reports probed");
+    }
+    {
+        WQMContainerObservation *unopened =
+            [WQMContainerObservation observationWithPath:@"/g/two" identifier:@"group.two"
+                                               sizeBytes:0 sizeKnown:NO readable:NO
+                                                  device:0 inode:0];
+        WQMContainerOverview *overview = Build(nil, nil, @[unopened], nil, nil, nil);
+        Check(overview.entries.count == 1 && !overview.entries.firstObject.probed,
+              @"a shared group left unmeasured is not reported as probed");
+        Check(overview.unreadableCount == 0 && overview.unknownSizeCount == 0,
+              @"an unmeasured shared group is not counted as unreadable");
     }
 
     if (failures) { fprintf(stderr, "%lu container overview checks failed\n", (unsigned long)failures); return 1; }

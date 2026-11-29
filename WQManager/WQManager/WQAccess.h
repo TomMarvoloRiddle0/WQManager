@@ -20,6 +20,12 @@ NSString *wq_log_text(void);
 // Picks the app group the signer actually gave us. Nil when there is none.
 NSString *_Nullable wq_app_group(void);
 
+/// App Group names this build was signed with, in entitlement order. Empty when
+/// the profile carries no `com.apple.security.application-groups`. The container
+/// query cannot enumerate other apps' groups, so this list is the only source of
+/// truth for the group this build actually owns.
+NSArray<NSString *> *wq_own_app_group_identifiers(void);
+
 // Asks for a sandbox extension covering path (once per path). Returns YES
 // when one is held for it.
 BOOL wq_grant(NSString *path);

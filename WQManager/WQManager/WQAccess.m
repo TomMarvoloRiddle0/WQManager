@@ -107,6 +107,30 @@ NSString *wq_app_group(void)
     return group;
 }
 
+NSArray<NSString *> *wq_own_app_group_identifiers(void)
+{
+    static NSArray<NSString *> *identifiers;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSMutableArray<NSString *> *names = [NSMutableArray array];
+        SecTaskRef task = SecTaskCreateFromSelf(kCFAllocatorDefault);
+        if (task) {
+            CFTypeRef value = SecTaskCopyValueForEntitlement(task, CFSTR("com.apple.security.application-groups"), NULL);
+            if (value) {
+                NSArray *groups = (__bridge_transfer NSArray *)value;
+                for (id candidate in groups) {
+                    if ([candidate isKindOfClass:NSString.class] && [candidate length]) {
+                        [names addObject:candidate];
+                    }
+                }
+            }
+            CFRelease(task);
+        }
+        identifiers = names.copy;
+    });
+    return identifiers ?: @[];
+}
+
 #pragma mark - worse_query
 
 typedef void *(*cq_create_fn)(void);

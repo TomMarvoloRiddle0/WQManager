@@ -208,6 +208,8 @@ static BOOL WQMBundleIDIsNestedIn(NSString *candidate, NSString *parent)
 @property (nonatomic) unsigned long long device;
 @property (nonatomic) unsigned long long inode;
 @property (nonatomic) NSUInteger observationCount;
+/// YES once at least one observation was actually opened (size or listing).
+@property (nonatomic) BOOL probed;
 @end
 
 @implementation WQMContainerAccumulator
@@ -278,6 +280,7 @@ static BOOL WQMBundleIDIsNestedIn(NSString *candidate, NSString *parent)
             }
             accumulator.sizeKnown = accumulator.sizeKnown || observation.sizeKnown;
             accumulator.readable = accumulator.readable || observation.readable;
+            accumulator.probed = accumulator.probed || observation.sizeKnown || observation.readable;
             if (!accumulator.device && observation.device) accumulator.device = observation.device;
             if (!accumulator.inode && observation.inode) accumulator.inode = observation.inode;
         }
@@ -297,6 +300,7 @@ static BOOL WQMBundleIDIsNestedIn(NSString *candidate, NSString *parent)
         }
         existing.sizeKnown = existing.sizeKnown || accumulator.sizeKnown;
         existing.readable = existing.readable || accumulator.readable;
+        existing.probed = existing.probed || accumulator.probed;
     }
 
     // Identifiers seen at more than one physical container. One id, two
@@ -323,7 +327,9 @@ static BOOL WQMBundleIDIsNestedIn(NSString *candidate, NSString *parent)
         entry.sizeBytes = accumulator.sizeBytes;
         entry.sizeKnown = accumulator.sizeKnown;
         entry.readable = accumulator.readable;
-        entry.probed = YES;
+        // A container nobody measured is "not measured", not "unreadable": the
+        // two read very differently when a device has hundreds of groups.
+        entry.probed = accumulator.probed;
         entry.identityConflict = accumulator.identifiers.count > 1;
         entry.identifier = accumulator.identifiers.firstObject;
 

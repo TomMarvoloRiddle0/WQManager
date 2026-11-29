@@ -880,6 +880,7 @@
 "BROWSER_ACTIONS" = "操作";
 "BROWSER_ACTIONS_COUNT" = "已选 %lu 项";
 "BROWSER_TRASH_COUNT" = "移到回收站 %lu 项";
+"BROWSER_SELECTED" = "已选中";
 "BROWSER_MOVE_TO_TRASH" = "移到回收站";
 "BROWSER_TRASH_TITLE" = "将 %lu 项移到回收站？";
 "BROWSER_TRASH_MESSAGE" = "从「%@」移出约 %@。这个容器可能被其他 App 共用，移走之后它们读同一目录也会立即看不到。项目进入 WQManager 的回收站，可以还原。";
@@ -894,6 +895,12 @@
 "BROWSER_TRASH_PARTIAL" = "%lu 项没有移动";
 "CONTAINERS_BROWSE_CLEANABLE" = "浏览（可清理）";
 "CONTAINERS_CLEANABLE_BADGE" = "可清理";
+
+"BROWSER_FOOTER_FOREIGN" = "这个容器属于别的 App：选中后同样能移到回收站，但对方 App 会立刻看不到这些文件。";
+"BROWSER_TRASH_FOREIGN_MESSAGE" = "「%@」属于别的 App，不是本 App 的容器。移走约 %@ 之后，对方 App 会立即看不到这些文件；内容会进 WQManager 的回收站，可以还原。";
+"CONTAINERS_CLEANABLE_SHARED_BADGE" = "可清理（别人的）";
+
+"CONTAINERS_TRUNCATED" = "容器太多，只列出前 %lu 个";
 
 /* Container overview (App Groups and extensions) */
 "CONTAINERS_TITLE" = "共享容器";

@@ -40,6 +40,9 @@ typedef NS_OPTIONS(NSUInteger, WQMContainerSource) {
 @property (nonatomic, copy, readonly) NSArray<NSString *> *entitlementGroups;
 /// Containers whose size walk hit its budget; their bytes are a lower bound.
 @property (nonatomic, readonly) NSUInteger limitedSizeCount;
+/// YES when the device has more App Group containers than the overview lists in
+/// one pass. The list stays honest about being a capped inventory.
+@property (nonatomic, readonly) BOOL truncatedGroups;
 /// Set when nothing could be read at all (no database, no query).
 @property (nonatomic, copy, readonly, nullable) NSString *failureText;
 

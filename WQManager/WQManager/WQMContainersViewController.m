@@ -197,6 +197,10 @@ typedef NS_ENUM(NSInteger, WQMContainerSection) {
         [lines addObject:[NSString stringWithFormat:WQML(@"CONTAINERS_SOURCES", @"来源：%@"),
                           [sources componentsJoinedByString:@" + "]]];
     }
+    if (self.result.truncatedGroups) {
+        [lines addObject:[NSString stringWithFormat:WQML(@"CONTAINERS_TRUNCATED", @"容器太多，只列出前 %lu 个"),
+                          (unsigned long)400]];
+    }
     if (overview.unknownSizeCount) {
         [lines addObject:[NSString stringWithFormat:WQML(@"CONTAINERS_UNKNOWN_SIZE_COUNT", @"%lu 个容器大小未知"),
                           (unsigned long)overview.unknownSizeCount]];
@@ -354,7 +358,9 @@ typedef NS_ENUM(NSInteger, WQMContainerSection) {
     }
     if (entry.ownBuild) [details addObject:WQML(@"CONTAINERS_OWN_BADGE", @"本机 App")];
     if ([self canCleanupEntry:entry]) {
-        [details addObject:WQML(@"CONTAINERS_CLEANABLE_BADGE", @"可清理")];
+        [details addObject:entry.ownBuild
+            ? WQML(@"CONTAINERS_CLEANABLE_BADGE", @"可清理")
+            : WQML(@"CONTAINERS_CLEANABLE_SHARED_BADGE", @"可清理（别人的）")];
     }
     if (entry.identityConflict) [details addObject:WQML(@"CONTAINERS_CONFLICT_BADGE", @"标识冲突")];
     if (entry.duplicateIdentifier) {
@@ -462,11 +468,14 @@ typedef NS_ENUM(NSInteger, WQMContainerSection) {
 }
 
 /// Cleanup is offered only for the shared group this build is entitled to: the
-/// entitlement is the only membership proof we have, and moving files out of a
-/// group we merely suspect we belong to could break another app.
+/// Cleanup needs a container this process can actually read; write access was
+/// measured on device (a foreign group accepted a create-plus-unlink probe), so
+/// gating on ownership alone would hide a capability that exists. The warning in
+/// the browser carries the risk instead: the owner of a foreign group is
+/// unprovable and the other app loses the files immediately.
 - (BOOL)canCleanupEntry:(WQMContainerEntry *)entry
 {
-    return entry != nil && entry.kind == WQMContainerKindSharedGroup && entry.ownBuild;
+    return entry != nil && entry.kind == WQMContainerKindSharedGroup && entry.readable;
 }
 
 - (void)openBrowserForEntry:(WQMContainerEntry *)entry title:(NSString *)title
@@ -480,6 +489,7 @@ typedef NS_ENUM(NSInteger, WQMContainerSection) {
     // Read the capability from the entry we already hold: looking the container up
     // again by path missed the fixture container and silently disabled cleanup.
     browser.cleanupAllowed = [self canCleanupEntry:entry];
+    browser.foreignContainer = !entry.ownBuild;
     [self.navigationController pushViewController:browser animated:YES];
 }
 

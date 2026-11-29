@@ -432,6 +432,14 @@
     [app.staticTexts[@"notes.txt"] tap];
     XCTAssertTrue([app.buttons[@"container.browser.export"] waitForExistenceWithTimeout:10]);
     XCTAssertEqualObjects(app.buttons[@"container.browser.export"].label, @"导出 1 项");
+    // Cleanup is a capability, not an ownership claim: a foreign container is
+    // offered the trash, and the confirmation says whose data it is.
+    XCTAssertTrue([app.buttons[@"container.browser.trash"] exists],
+                  @"a readable foreign container offers cleanup");
+    [app.buttons[@"container.browser.trash"] tap];
+    NSPredicate *foreignWarning = [NSPredicate predicateWithFormat:@"label CONTAINS %@", @"属于别的 App"];
+    XCTAssertTrue([[app.staticTexts matchingPredicate:foreignWarning].firstMatch waitForExistenceWithTimeout:10],
+                  @"the confirmation names the risk instead of implying ownership");
     [self attachScreenshot:app name:@"containers-browser-selection-zh"];
     [app terminate];
 }
@@ -469,6 +477,76 @@
                   @"the file left the container");
     XCTAssertTrue([app.staticTexts[@"空目录"] waitForExistenceWithTimeout:10]);
     [self attachScreenshot:app name:@"containers-cleanup-zh"];
+    [app terminate];
+}
+
+- (void)testContainersSelectionShowsCheckmarkOnFirstRow
+{
+    XCUIApplication *app = [self launchFeature:@"containers" language:@"zh-Hans"];
+    XCTAssertTrue([app.tables[@"containers.table"] waitForExistenceWithTimeout:20]);
+    [app.staticTexts[@"group.mumu.wqmanager"] tap];
+    XCTAssertTrue([app.tables[@"container.browser.table"] waitForExistenceWithTimeout:15]);
+    XCTAssertTrue([app.staticTexts[@"Documents"] waitForExistenceWithTimeout:10]);
+    [app.buttons[@"container.browser.select"] tap];
+    XCUIElement *trash = app.buttons[@"container.browser.trash"];
+    XCTAssertTrue([trash waitForExistenceWithTimeout:10]);
+
+    // Folders come first, so the row a person taps first is the one whose cell
+    // used to keep the loading placeholder's plain styling.
+    [app.staticTexts[@"Documents"] tap];
+    XCTAssertTrue([app.buttons[@"移到回收站 1 项"] waitForExistenceWithTimeout:10],
+                  @"the first row reports one selected item");
+    XCTAssertTrue([app.buttons[@"导出 1 项"] waitForExistenceWithTimeout:10]);
+    XCUIElement *folderCell = [app.cells containingType:XCUIElementTypeStaticText
+                                              identifier:@"Documents"].firstMatch;
+    XCTAssertEqualObjects(folderCell.value, @"已选中",
+                          @"the selected row reports its state to assistive tech");
+    XCTAssertTrue(folderCell.isSelected, @"the row is exposed as selected");
+    [self attachScreenshot:app name:@"containers-first-row-selected-zh"];
+
+    [app.staticTexts[@"Documents"] tap];
+    XCTAssertTrue([app.buttons[@"移到回收站"] waitForExistenceWithTimeout:10],
+                  @"tapping the first row again clears the selection");
+    XCTAssertNotEqualObjects(folderCell.value, @"已选中",
+                             @"the row drops the selected state again");
+    XCTAssertFalse(folderCell.isSelected, @"the row is no longer exposed as selected");
+
+    [app.buttons[@"取消"] tap];
+    [app.staticTexts[@"Documents"] tap];
+    XCTAssertTrue([app.staticTexts[@"settings.json"] waitForExistenceWithTimeout:15]);
+    [app.buttons[@"container.browser.select"] tap];
+    [app.staticTexts[@"settings.json"] tap];
+    XCTAssertTrue([app.buttons[@"移到回收站 1 项"] waitForExistenceWithTimeout:10],
+                  @"a file row in a subfolder selects the same way");
+    XCTAssertTrue([app.buttons[@"导出 1 项"] waitForExistenceWithTimeout:10]);
+    [self attachScreenshot:app name:@"containers-file-row-selected-zh"];
+    [app terminate];
+}
+
+- (void)testContainersLongPressMovesItemToTrash
+{
+    XCUIApplication *app = [self launchFeature:@"containers" language:@"zh-Hans"];
+    XCTAssertTrue([app.tables[@"containers.table"] waitForExistenceWithTimeout:20]);
+    [app.staticTexts[@"group.mumu.wqmanager"] tap];
+    XCTAssertTrue([app.tables[@"container.browser.table"] waitForExistenceWithTimeout:15]);
+    XCTAssertTrue([app.staticTexts[@"Documents"] waitForExistenceWithTimeout:10]);
+    [app.staticTexts[@"Documents"] tap];
+    XCUIElement *file = app.staticTexts[@"settings.json"];
+    XCTAssertTrue([file waitForExistenceWithTimeout:10]);
+
+    // The fast path: long press must surface cleanup without entering selection
+    // mode. No container.browser.select tap here.
+    [file pressForDuration:1.2];
+    XCUIElement *trashAction = app.buttons[@"移到回收站"];
+    XCTAssertTrue([trashAction waitForExistenceWithTimeout:10],
+                  @"long press offers 移到回收站 directly");
+    [self attachScreenshot:app name:@"containers-longpress-zh"];
+    [trashAction tap];
+
+    XCTAssertTrue([app.alerts.firstMatch waitForExistenceWithTimeout:10]);
+    XCTAssertTrue([app.alerts.buttons[@"我已了解，继续"] exists]);
+    [app.alerts.buttons[@"我已了解，继续"] tap];
+    XCTAssertTrue([file waitForNonExistenceWithTimeout:20], @"the file left the container via long press");
     [app terminate];
 }
 

@@ -880,6 +880,7 @@
 "BROWSER_ACTIONS" = "Actions";
 "BROWSER_ACTIONS_COUNT" = "%lu selected";
 "BROWSER_TRASH_COUNT" = "Move %lu to bin";
+"BROWSER_SELECTED" = "Selected";
 "BROWSER_MOVE_TO_TRASH" = "Move to Recycle Bin";
 "BROWSER_TRASH_TITLE" = "Move %lu items to the recycle bin?";
 "BROWSER_TRASH_MESSAGE" = "“%@” gives up about %@. Other apps may read this container, so they will stop seeing these items at once. Everything goes to WQManager's recycle bin and can be restored.";
@@ -894,6 +895,12 @@
 "BROWSER_TRASH_PARTIAL" = "%lu items were not moved";
 "CONTAINERS_BROWSE_CLEANABLE" = "Browse and clean up";
 "CONTAINERS_CLEANABLE_BADGE" = "Can clean up";
+
+"BROWSER_FOOTER_FOREIGN" = "This container belongs to another app: you can still move its files to the recycle bin, but that app loses sight of them immediately.";
+"BROWSER_TRASH_FOREIGN_MESSAGE" = "\"%@\" belongs to another app, not to this build. Moving about %@ out of it makes those files disappear for that app at once; they go to the WQManager recycle bin and can be restored.";
+"CONTAINERS_CLEANABLE_SHARED_BADGE" = "Cleanup (foreign)";
+
+"CONTAINERS_TRUNCATED" = "Too many containers; only the first %lu are listed";
 
 /* Container overview (App Groups and extensions) */
 "CONTAINERS_TITLE" = "Shared Containers";

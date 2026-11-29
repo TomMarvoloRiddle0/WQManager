@@ -7,6 +7,7 @@
 
 #import "AppDelegate.h"
 #import "WQMBackupStore.h"
+#import "WQMContainerOverviewService.h"
 #import "WQMOperationStore.h"
 
 @interface AppDelegate ()
@@ -45,6 +46,13 @@
         [self seedBackupFixtures];
     }
 #endif
+    if ([NSUserDefaults.standardUserDefaults boolForKey:@"WQMContainerReport"]) {
+        // Evidence probe for a signed device install: builds the container
+        // overview once at launch so Caches/container-report.json exists even if
+        // the screen was never opened. No effect unless the key is set.
+        [[WQMContainerOverviewService new] buildWithCancellation:nil progress:nil
+                                                      completion:^(WQMContainerOverviewResult *result) {}];
+    }
     return YES;
 }
 
