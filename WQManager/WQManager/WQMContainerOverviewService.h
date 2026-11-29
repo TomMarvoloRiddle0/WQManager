@@ -34,6 +34,10 @@ typedef NS_OPTIONS(NSUInteger, WQMContainerSource) {
 /// then cannot be listed at all (container_query class 7 returns nothing), which
 /// is a signing fact, not an empty device: the UI has to say so.
 @property (nonatomic, readonly) BOOL appGroupEntitled;
+/// The App Group identifiers this build actually signed with, as iOS reports
+/// them. Empty means iOS dropped the key (the profile did not carry it), which
+/// looks like an empty device but is a signing fact the UI has to name.
+@property (nonatomic, copy, readonly) NSArray<NSString *> *entitlementGroups;
 /// Containers whose size walk hit its budget; their bytes are a lower bound.
 @property (nonatomic, readonly) NSUInteger limitedSizeCount;
 /// Set when nothing could be read at all (no database, no query).

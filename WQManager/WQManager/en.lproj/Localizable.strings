@@ -903,7 +903,8 @@
 "CONTAINERS_STAGE_IDENTIFY" = "Confirming container identities…";
 "CONTAINERS_STAGE_MEASURE" = "Measuring shared containers…";
 "CONTAINERS_SUMMARY" = "%lu shared containers · %lu extensions";
-"CONTAINERS_NO_APP_GROUP" = "This build has no App Group entitlement, so shared containers cannot be listed and other apps' data cannot be read. Re-sign with the App Group kept and install again.";
+"CONTAINERS_NO_APP_GROUP" = "This build has no usable App Group, so shared containers cannot be listed and other apps' data cannot be read. App Groups this build actually holds: %@. Re-sign with group.mumu.wqmanager kept, then install again.";
+"CONTAINERS_NO_APP_GROUP_NONE" = "none";
 "CONTAINERS_SOURCE_OWN" = "Local entitlement";
 "CONTAINERS_SOURCE_QUERY" = "Container query";
 "CONTAINERS_SOURCE_LS" = "LaunchServices";

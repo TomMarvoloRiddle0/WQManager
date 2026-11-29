@@ -7,6 +7,13 @@
 #import "WQAccessSafety.h"
 #import "WQLaunchServices.h"
 
+#import <Security/Security.h>
+
+// SecTask is not in the public SDK headers; WQAccess.m declares the same pair.
+typedef struct __SecTask *SecTaskRef;
+extern SecTaskRef SecTaskCreateFromSelf(CFAllocatorRef allocator);
+extern CFTypeRef SecTaskCopyValueForEntitlement(SecTaskRef task, CFStringRef entitlement, CFErrorRef *error);
+
 /// Per container, not per device: a shared group can be several gigabytes, and
 /// the overview is an inventory, not an audit. Anything larger is reported as a
 /// lower bound instead of a wrong number.
@@ -17,11 +24,37 @@ static const double WQMContainerMeasureMaxSeconds = 12.0;
 static const unsigned long WQMContainerExtensionMeasureMaxEntries = 60000;
 static const double WQMContainerExtensionMeasureMaxSeconds = 4.0;
 
+// Reads the groups iOS actually granted this build. `wq_app_group()` answers a
+// related question (does one of them resolve to a folder); this one is what the
+// screen prints when the answer is no, so the reason is visible instead of
+// "0 containers".
+static NSArray<NSString *> *WQMEntitlementGroupIdentifiers(void)
+{
+#if TARGET_OS_IOS
+    SecTaskRef task = SecTaskCreateFromSelf(kCFAllocatorDefault);
+    if (!task) return @[];
+    CFErrorRef error = NULL;
+    id groups = CFBridgingRelease(SecTaskCopyValueForEntitlement(
+        task, CFSTR("com.apple.security.application-groups"), &error));
+    if (error) CFRelease(error);
+    CFRelease(task);
+    if (![groups isKindOfClass:NSArray.class]) return @[];
+    NSMutableArray<NSString *> *identifiers = [NSMutableArray array];
+    for (id group in (NSArray *)groups) {
+        if ([group isKindOfClass:NSString.class] && [group length]) [identifiers addObject:group];
+    }
+    return identifiers;
+#else
+    return @[];
+#endif
+}
+
 @interface WQMContainerOverviewResult ()
 @property (nonatomic, strong) WQMContainerOverview *overview;
 @property (nonatomic) WQMContainerSource sources;
 @property (nonatomic) BOOL cancelled;
 @property (nonatomic) BOOL appGroupEntitled;
+@property (nonatomic, copy) NSArray<NSString *> *entitlementGroups;
 @property (nonatomic) NSUInteger limitedSizeCount;
 @property (nonatomic, copy, nullable) NSString *failureText;
 @end
@@ -132,6 +165,7 @@ static NSDictionary<NSString *, NSString *> *WQMSeedContainerOverviewFixtures(vo
             [observedGroupPaths addObject:canonical];
         }
     }
+    result.entitlementGroups = WQMEntitlementGroupIdentifiers();
     report(@"query");
     NSDictionary<NSString *, NSString *> *queriedGroups = wq_app_group_container_map();
     if (queriedGroups.count) result.sources |= WQMContainerSourceContainerQuery;
@@ -148,7 +182,7 @@ static NSDictionary<NSString *, NSString *> *WQMSeedContainerOverviewFixtures(vo
         ownGroupID = queriedGroups[canonical];
         if (!ownGroupID.length) ownGroupID = wq_container_label(canonical);
         if (ownGroupID.length) result.sources |= WQMContainerSourceOwnEntitlement;
-        result.appGroupEntitled = ownGroupID.length > 0;
+        result.appGroupEntitled = YES;
         [observedGroupPaths addObject:canonical];
     }
 
@@ -291,6 +325,7 @@ static NSDictionary<NSString *, NSString *> *WQMSeedContainerOverviewFixtures(vo
     WQMContainerOverviewResult *result = [WQMContainerOverviewResult new];
     result.overview = [builder build];
     result.appGroupEntitled = YES;
+    result.entitlementGroups = @[@"group.mumu.wqmanager"];
     result.sources = WQMContainerSourceOwnEntitlement | WQMContainerSourceContainerQuery
                    | WQMContainerSourceLaunchServices;
     result.limitedSizeCount = 0;

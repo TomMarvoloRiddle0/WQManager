@@ -312,7 +312,7 @@
     // An unsigned build carries no App Group entitlement, so class 7 returns
     // nothing while LaunchServices still lists extensions. The screen has to name
     // that reason instead of implying the device has no shared containers.
-    NSPredicate *entitlementNote = [NSPredicate predicateWithFormat:@"label CONTAINS %@", @"App Group 授权"];
+    NSPredicate *entitlementNote = [NSPredicate predicateWithFormat:@"label CONTAINS %@", @"App Group"];
     BOOL explainedEntitlement = [app.staticTexts elementMatchingPredicate:entitlementNote].exists;
     BOOL listedGroups = [[app.staticTexts matchingPredicate:
         [NSPredicate predicateWithFormat:@"label BEGINSWITH %@", @"group."]].firstMatch exists];

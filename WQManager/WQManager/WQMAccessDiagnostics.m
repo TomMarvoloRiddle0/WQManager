@@ -277,6 +277,7 @@ static void WQMAccessSample(int fd, NSString *scope, NSMutableArray *checks, BOO
     environment[@"ProtectedDataAvailable"] = @(available);
     environment[@"EmbeddedProfilePresent"] = @([NSBundle.mainBundle pathForResource:@"embedded" ofType:@"mobileprovision"] != nil);
     NSUInteger groupCount = 0; BOOL usableGroup = NO, development = NO, signingReadable = NO;
+    NSMutableArray<NSString *> *groupIdentifiers = [NSMutableArray array];
 #if TARGET_OS_IOS
     SecTaskRef task = SecTaskCreateFromSelf(kCFAllocatorDefault);
     if (task) {
@@ -287,6 +288,7 @@ static void WQMAccessSample(int fd, NSString *scope, NSMutableArray *checks, BOO
         if ([groups isKindOfClass:NSArray.class]) {
             for (id group in groups) if ([group isKindOfClass:NSString.class]) {
                 groupCount++;
+                if ([group length]) [groupIdentifiers addObject:group];
                 NSURL *url = [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:group];
                 if (url) {
                     int fd = WQOpenDirectoryNoLinks(url.path);
@@ -300,6 +302,7 @@ static void WQMAccessSample(int fd, NSString *scope, NSMutableArray *checks, BOO
     }
 #endif
     environment[@"AppGroupEntitlementCount"] = @(groupCount);
+    environment[@"AppGroupIdentifiers"] = groupIdentifiers;
     environment[@"SigningEntitlementsReadable"] = @(signingReadable);
     environment[@"UsableAppGroup"] = @(usableGroup);
     environment[@"DevelopmentEntitlement"] = @(development);

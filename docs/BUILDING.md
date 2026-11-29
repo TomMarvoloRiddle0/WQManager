@@ -75,6 +75,27 @@ xcodebuild \
 The repository does not ship signing material. `dist/` (local IPAs and
 entitlements) is ignored by Git.
 
+### App Groups after re-signing
+
+A re-signed build only keeps `group.mumu.wqmanager` if the provisioning profile
+carries it. iOS silently drops the key otherwise, and the app then sees zero
+shared containers while extension containers still list from LaunchServices —
+it looks like an empty device, not a signing problem. Sideload tools that reuse
+one shared profile keep only the App Groups registered in that profile, which is
+why another app signed with the same tool can see its own group and this one
+cannot.
+
+Verify on the device instead of guessing:
+
+- **Applications → Tools → Shared containers** names the App Groups the build
+  actually holds, or says `none`.
+- **Settings → Access diagnostics** reports `AppGroupEntitlementCount`,
+  `AppGroupIdentifiers` and `UsableAppGroup`.
+
+To keep the group: register `group.mumu.wqmanager` in the developer account,
+enable it on both bundle identifiers, download a fresh profile, and sign both
+the app and the share extension with it.
+
 ## IPA naming
 
 IPA filenames must match the assets on GitHub. Use the marketing version and

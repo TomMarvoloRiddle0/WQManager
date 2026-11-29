@@ -170,8 +170,16 @@ typedef NS_ENUM(NSInteger, WQMContainerSection) {
     // containers still come from LaunchServices. Say it instead of implying the
     // device has no shared containers.
     if (!self.loading && !self.result.appGroupEntitled) {
-        [lines addObject:WQML(@"CONTAINERS_NO_APP_GROUP",
-                             @"本构建没有 App Group 授权，所以列不出共享容器，其他 App 的数据也读不到。重签时保留 App Group 后重新安装即可。")];
+        // Name the groups iOS actually handed over: an empty list means the
+        // signer dropped the key, a list with another identifier means the
+        // profile carried a different App Group. Both look like "0 containers".
+        NSString *groups = self.result.entitlementGroups.count
+            ? [self.result.entitlementGroups componentsJoinedByString:@", "]
+            : WQML(@"CONTAINERS_NO_APP_GROUP_NONE", @"无");
+        [lines addObject:[NSString stringWithFormat:
+                          WQML(@"CONTAINERS_NO_APP_GROUP",
+                               @"本构建没有可用的 App Group，所以列不出共享容器，其他 App 的数据也读不到。系统给这个 App 的 App Group：%@。签名时保留 group.mumu.wqmanager 后重装即可。"),
+                          groups]];
     }
     [lines addObject:[NSString stringWithFormat:WQML(@"CONTAINERS_SUMMARY", @"共享容器 %lu 个 · 扩展 %lu 个"),
                       (unsigned long)groupCount, (unsigned long)extensionCount]];
