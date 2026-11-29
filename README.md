@@ -332,7 +332,7 @@ Then install the product on a booted simulator:
 ```sh
 xcrun simctl install booted \
   /tmp/WQManager-DerivedData/Build/Products/Debug-iphonesimulator/WQManager.app
-xcrun simctl launch booted mumu.pduola.WQManager
+xcrun simctl launch booted com.huanghongshuai.WQManager
 ```
 
 For device builds, signing, the App Group, the share extension and

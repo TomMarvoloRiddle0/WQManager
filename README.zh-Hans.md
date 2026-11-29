@@ -262,7 +262,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
 ```sh
 xcrun simctl install booted \
   /tmp/WQManager-DerivedData/Build/Products/Debug-iphonesimulator/WQManager.app
-xcrun simctl launch booted mumu.pduola.WQManager
+xcrun simctl launch booted com.huanghongshuai.WQManager
 ```
 
 真机签名、App Group、分享扩展与常见构建问题见
