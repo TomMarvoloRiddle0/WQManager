@@ -32,5 +32,9 @@ NS_ASSUME_NONNULL_BEGIN
 + (nullable NSData *)digestForEntry:(WQMFileEntry *)entry
                                root:(NSString *)root
                        cancellation:(WQMFileCatalogCancellation *)cancellation;
+/// Copies the exact indexed regular file to a new local destination. Removes a
+/// partial destination on failure or cancellation.
++ (BOOL)copyEntry:(WQMFileEntry *)entry root:(NSString *)root toURL:(NSURL *)destination
+    cancellation:(WQMFileCatalogCancellation *)cancellation;
 @end
 NS_ASSUME_NONNULL_END

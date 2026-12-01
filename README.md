@@ -41,12 +41,14 @@ WQManager is built around three workflows:
    as a verifiable `.wqbackup` package.
 2. **Restore** that package back into the same app, with an automatic safety
    backup, a recovery journal, post-write hash verification and rollback.
-3. **Clean** only the selected app's `Library/Caches` and `tmp` directories,
-   with per-directory selection and two-stage confirmation.
+3. **Clean** the selected app's `Library/Caches` and `tmp` directories from the
+   Cleaner tab, with per-directory selection and optional typed confirmation.
 
 Everything is local. No account, no analytics, no cloud.
 
 ## Screenshots
+
+Version 0.6.2 (build 8) on the iPhone simulator with sample data.
 
 | Applications | Cleaner |
 |---|---|
@@ -92,11 +94,32 @@ Everything is local. No account, no analytics, no cloud.
 
 ### Restore
 
+- Open Restore Center from Apps to view an app's backup timeline. Select a version
+  to verify its content hashes and see which folders will be added, replaced, or
+  cleared. The Backups tab also opens the timeline for integrity checks.
 - Restores always target the same app (same Bundle ID).
 - Target app must be installed, closed, accessible and identity-verified.
 - Automatic safety backup before writing.
 - Recovery journal, post-write hash verification, immediate rollback on
   failure, and a manual crash-recovery path.
+
+### Wi-Fi sharing
+
+- Open Backups → Find Files, choose a file version, then tap Wi-Fi Share. On a
+  device connected to the same Wi-Fi, scan the QR code or open the download link.
+- The link serves a temporary copy of the selected file. It expires after 15
+  minutes or when you leave the screen or app. Use a trusted network because the
+  HTTP connection is unencrypted.
+
+- For a whole backup, choose Wi-Fi Transfer from the backup's action menu.
+  On the receiving device, open Backups → Import Backup → Receive Backup and
+  scan, read from a photo, or paste the transfer code in WQManager.
+- The receiver checks the transfer SHA-256, then verifies the backup manifest
+  and contents before opening Restore Preview. Restoring still requires user
+  confirmation. Transfers support regular files and folders.
+- When the camera is unavailable, pick a screenshot or photo of the code with
+  **Read Code from Photo**. Only QR codes are read; plain text and links in an
+  image are not.
 
 ### Cache cleaner
 
@@ -168,12 +191,32 @@ Everything is local. No account, no analytics, no cloud.
 - Light, high-contrast, large-type-friendly layout with Dynamic Type support.
 - Legal gate, safety documentation and third-party credits built in.
 
+## New in 0.6.2
+
+- **Restore Center** opens from an app in **Apps** and lists its backups newest
+  first. It verifies the package before showing what restoring would add,
+  replace or clear, so the decision is made on evidence rather than on a
+  filename.
+- **Wi-Fi Share** sends a single file version from **Find Files** to another
+  device on the same network, by QR code or link. The session ends after 15
+  minutes or as soon as you leave the screen.
+- **Wi-Fi Transfer** packages a whole backup for a new device. The receiver
+  scans, reads the code from a photo, or pastes the transfer code, checks the
+  SHA-256 digest, verifies the manifest and contents, and then shows the restore
+  preview.
+- A `wqmanager://receive` link — the one the system Camera produces from a
+  transfer QR code — opens the receiver directly. Only codes that pass
+  `WQMMigrationCode` validation are accepted.
+- **Read Code from Photo** in the receiver finds a transfer code in a screenshot
+  or photo. It reads QR codes only and refuses images over 40 MB.
+
 ## New in 0.6.1
 
-- Shared containers now list every App Group on the device. An unsigned package
-  carries no entitlements, and older builds also asked the wrong source and
-  treated a group identifier as a path, so the list stayed empty even after
-  signing.
+- **Apps → App tools → Shared Containers** lists the App Groups it discovers,
+  with identifiers, measured sizes when available, and ownership evidence.
+- Readable App Groups offer **Move to Recycle Bin** for selected items. The
+  confirmation explains the impact on other apps that may share the group.
+  Extension containers support browsing and exporting when readable.
 
 ## New in 0.5.1
 
@@ -275,7 +318,7 @@ cache; diagnostics do not write to the target app or start a full-disk scan.
 The share button exports a local JSON report with environment evidence, failure
 stages and numeric error codes, excluding app names, bundle IDs, paths, tokens,
 raw logs and file contents. Simulator and synthetic samples are explicitly
-marked. The displayed version is 0.6.1, build 7; release revisions remain
+marked. The displayed version is 0.6.2, build 8; release revisions remain
 available for tags and update checks.
 
 ## Icons on stock iOS
@@ -304,12 +347,12 @@ public artwork to fetch.
 
 ## Requirements
 
-- Xcode 27.2 or later (iOS 26 SDK).
+- Documented build environment: Xcode 27.2 with the iOS 27.2 SDK.
 - iOS 26.0+ deployment target.
 - A signing identity for device builds; the App Group entitlement
   `group.mumu.wqmanager` is required by both the app and the share extension.
-- A paid Apple Developer account is needed for App Groups on physical devices.
-  Free provisioning does not support App Groups and builds expire after 7 days.
+- For Xcode device builds, enabling App Groups requires a paid Apple Developer
+  account. See [Building](docs/BUILDING.md) for device builds and release artifacts.
 
 ## Build
 
@@ -381,8 +424,8 @@ The short version: an app's data container lives at
 cannot open it. WQManager uses the App Group container query API with the
 `Library/Caches` path trick from `worse_query` to obtain a sandbox extension
 token for that container, consumes the token, and then performs normal POSIX
-I/O. Before any destructive operation it re-checks the container's device/inode,
-canonical path and symlink ancestry.
+I/O. The per-app Cleaner re-checks the container's device/inode, canonical path
+and symlink ancestry before deleting cache or temporary files.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full design, the backup
 package format, the restore state machine and the threat model.
@@ -390,19 +433,19 @@ package format, the restore state machine and the threat model.
 ## Privacy
 
 - No telemetry, no accounts, no servers operated by this project.
-- App data never leaves the device except when you explicitly export a backup.
-- The only network request is an iTunes Lookup query for public App Store
-  artwork, and only for apps that need an icon; it can be disabled with
-  `WQM_ICON_REMOTE=0` (see [docs/FAQ.md](docs/FAQ.md)).
+- Backups, selected files, and reports stay local until you explicitly export or
+  share them.
+- Icon lookup sends the bundle ID to Apple's public iTunes Lookup. The manual
+  **Check for Updates** action contacts GitHub. See [FAQ](docs/FAQ.md).
 - Operation history and diagnostic logs are stored locally inside the app
   container.
 
 ## Limitations
 
 - iOS 26 or later.
-- Without a jailbreak, WQManager reaches app data containers through sandbox
-  extensions only. System directories, other apps' bundles and SpringBoard
-  caches are out of reach.
+- Access to App data, App Groups and extension containers depends on the OS,
+  signing and the available container permissions. System directories, other
+  apps' bundles and SpringBoard caches are out of scope.
 - Restore writes back to the same app (same Bundle ID). Copying data from one
   app into another is not supported.
 - Backups are plain directories and are not encrypted. For sensitive data, rely

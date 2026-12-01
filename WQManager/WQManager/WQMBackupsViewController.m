@@ -1,6 +1,10 @@
 #import "WQMFilesViewController.h"
 #import "WQMBackupsViewController.h"
+#import "WQMBackupFileRecoveryViewController.h"
+#import "WQMRestoreWorkbenchViewController.h"
 #import "WQMBackupArchiveService.h"
+#import "WQMMigrationReceiveViewController.h"
+#import "WQMWiFiShareViewController.h"
 #import "WQMAppModel.h"
 #import "WQMBackupStore.h"
 #import "WQMLongOperationBanner.h"
@@ -336,6 +340,7 @@ static NSString *WQMBackupDateText(NSDate *date, NSString *template)
     WQMConfirmationGate *_deleteGate;
     NSURL *_temporaryExportURL;
     BOOL _importing;
+    NSProgress *_packingMigration;
 }
 
 - (instancetype)init
@@ -345,6 +350,7 @@ static NSString *WQMBackupDateText(NSDate *date, NSString *template)
 
 - (void)dealloc
 {
+    [_packingMigration cancel];
     [NSNotificationCenter.defaultCenter removeObserver:self];
 }
 
@@ -411,21 +417,101 @@ static NSString *WQMBackupDateText(NSDate *date, NSString *template)
             [self->_animatedBackups removeAllObjects];
             [self->_summaryView setBackups:backups];
             NSString *recovery = [WQMRestoreService activeRecoverySummary];
-            self.navigationItem.rightBarButtonItem = recovery
-                ? [[UIBarButtonItem alloc] initWithTitle:WQML(@"RECOVERY_ACTION", @"修复中断")
-                                                  style:UIBarButtonItemStylePlain
-                                                 target:self
-                                                 action:@selector(showRecoveryConfirmation)]
-                : nil;
-            self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc]
-                initWithImage:[UIImage systemImageNamed:@"square.and.arrow.down"]
-                        style:UIBarButtonItemStylePlain
-                       target:self
-                       action:@selector(importBackup)];
+            UIBarButtonItem *find = [[UIBarButtonItem alloc] initWithTitle:WQML(@"BACKUP_RECOVERY_TITLE", @"找回文件")
+                style:UIBarButtonItemStylePlain target:self action:@selector(findBackupFiles)];
+            find.accessibilityIdentifier = @"backups.find-files";
+            if (recovery) {
+                UIBarButtonItem *repair = [[UIBarButtonItem alloc] initWithTitle:WQML(@"RECOVERY_ACTION", @"修复中断")
+                    style:UIBarButtonItemStylePlain target:self action:@selector(showRecoveryConfirmation)];
+                self.navigationItem.rightBarButtonItems = @[find, repair];
+            } else {
+                self.navigationItem.rightBarButtonItems = @[find];
+            }
+            __weak typeof(self) weakSelf = self;
+            UIAction *files = [UIAction actionWithTitle:WQML(@"OPERATION_IMPORT", @"导入备份") image:[UIImage systemImageNamed:@"folder"]
+                identifier:nil handler:^(__unused UIAction *action) { [weakSelf importBackup]; }];
+            UIAction *receive = [UIAction actionWithTitle:WQML(@"MIGRATION_RECEIVE", @"接收备份") image:[UIImage systemImageNamed:@"qrcode.viewfinder"]
+                identifier:nil handler:^(__unused UIAction *action) { [weakSelf receiveMigration]; }];
+            UIBarButtonItem *import = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"square.and.arrow.down"]
+                menu:[UIMenu menuWithChildren:@[files, receive]]];
+            import.accessibilityLabel = WQML(@"OPERATION_IMPORT", @"导入备份");
+            import.accessibilityIdentifier = @"backups.import-menu";
+            self.navigationItem.leftBarButtonItem = import;
             [self.refreshControl endRefreshing];
             [self rebuildVisibleGroups];
         });
     });
+}
+
+- (void)findBackupFiles
+{
+    [_summaryView.searchBar resignFirstResponder];
+    [self.navigationController pushViewController:[WQMBackupFileRecoveryViewController new] animated:YES];
+}
+
+- (void)receiveMigration
+{
+    [self presentMigrationReceiverWithCode:nil];
+}
+
+- (void)receiveMigrationWithCode:(NSString *)code
+{
+    [self presentMigrationReceiverWithCode:code];
+}
+
+- (void)presentMigrationReceiverWithCode:(NSString *)code
+{
+    [_summaryView.searchBar resignFirstResponder];
+    void (^imported)(WQMMigrationReceiveViewController *, WQMBackupRecord *) =
+        ^(WQMMigrationReceiveViewController *receiver, WQMBackupRecord *backup) {
+            __weak typeof(self) weakSelf = self;
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            UIViewController *preview = self.migrationPreviewProvider ? self.migrationPreviewProvider(backup) :
+                [[WQMRestoreWorkbenchViewController alloc] initWithBackup:backup targetApp:nil restore:nil];
+            [receiver.navigationController pushViewController:preview animated:YES];
+        };
+    WQMMigrationReceiveViewController *receiver = code.length ?
+        [[WQMMigrationReceiveViewController alloc] initWithImportedBackup:imported initialCode:code] :
+        [[WQMMigrationReceiveViewController alloc] initWithImportedBackup:imported];
+    [self presentMigrationScreen:receiver];
+}
+
+- (void)shareMigrationForBackup:(WQMBackupRecord *)backup
+{
+    if (_packingMigration) return;
+    __weak typeof(self) weakSelf = self;
+    if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"MIGRATION_PACKING", @"正在准备迁移包…")
+        status:WQML(@"IMPORT_VERIFYING", @"校验备份包…") cancelHandler:^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (self) [self->_packingMigration cancel];
+        }]) return;
+    _packingMigration = [_archiveService prepareMigrationForBackup:backup completion:^(NSURL *file, NSString *digest, NSError *error) {
+        [WQMLongOperationBanner.shared hideWithCompletion:^{
+            __strong typeof(weakSelf) self = weakSelf;
+            BOOL cancelled = !self || self->_packingMigration.cancelled;
+            if (self) self->_packingMigration = nil;
+            if (cancelled || self.navigationController.topViewController != self || !self.viewIfLoaded.window ||
+                UIApplication.sharedApplication.applicationState == UIApplicationStateBackground) {
+                if (file) [NSFileManager.defaultManager removeItemAtURL:file.URLByDeletingLastPathComponent error:nil];
+                return;
+            }
+            if (!file || !digest) {
+                [WQMAlertPresenter presentAlertWithTitle:WQML(@"MIGRATION_SEND", @"Wi‑Fi 迁移") message:error.localizedDescription];
+                return;
+            }
+            [self presentMigrationScreen:[[WQMWiFiShareViewController alloc] initWithStagedFile:file migrationDigest:digest]];
+        }];
+    }];
+}
+
+- (void)presentMigrationScreen:(UIViewController *)screen
+{
+    UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:screen];
+    navigation.modalPresentationStyle = UIModalPresentationFormSheet;
+    navigation.preferredContentSize = screen.preferredContentSize;
+    [WQMTheme configureNavigationBar:navigation.navigationBar];
+    [self presentViewController:navigation animated:YES completion:nil];
 }
 
 - (void)importBackup
@@ -715,12 +801,22 @@ static void WQMRemoveSharedImportSource(NSURL *url)
                                             handler:^(__unused UIAlertAction *action) {
         [self exportBackup:backup];
     }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"MIGRATION_SEND", @"Wi‑Fi 迁移") style:UIAlertActionStyleDefault
+        handler:^(__unused UIAlertAction *action) { [self shareMigrationForBackup:backup]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"VIEW_DETAILS", @"查看详情") style:UIAlertActionStyleDefault
                                             handler:^(__unused UIAlertAction *action) {
         [self showDetailsForBackup:backup];
     }]];
     [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"BACKUP_BROWSE", @"浏览备份内容") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         [self.navigationController pushViewController:[[WQMFilesViewController alloc] initWithBackup:backup] animated:YES];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"WORKBENCH_TITLE", @"恢复工作台")
+                                             style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+        NSArray<WQMBackupRecord *> *versions = [self->_backups filteredArrayUsingPredicate:
+            [NSPredicate predicateWithFormat:@"bundleIdentifier == %@", backup.bundleIdentifier]];
+        WQMRestoreWorkbenchViewController *workbench = [[WQMRestoreWorkbenchViewController alloc]
+            initWithBackups:versions targetApp:nil restore:nil];
+        [self.navigationController pushViewController:workbench animated:YES];
     }]];
     [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"BACKUP_COMPARE", @"备份对比") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { [self chooseComparisonForBackup:backup]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"BACKUP_EDIT_NOTE", @"编辑备注") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { [self editNoteForBackup:backup]; }]];

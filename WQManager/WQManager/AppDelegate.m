@@ -9,6 +9,9 @@
 #import "WQMBackupStore.h"
 #import "WQMContainerOverviewService.h"
 #import "WQMOperationStore.h"
+#if DEBUG
+#import "WQAppsSupport.h"
+#endif
 
 @interface AppDelegate ()
 
@@ -81,6 +84,8 @@
         [fm createDirectoryAtPath:documents withIntermediateDirectories:YES attributes:nil error:nil];
         [@"fixture" writeToFile:[documents stringByAppendingPathComponent:@"note.txt"]
                      atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        NSString *hash = WQAppsSupportTreeContentSignature(documents, NULL, NULL);
+        if (!hash) continue;
         NSDictionary *manifest = @{
             @"Complete": @YES,
             @"Format": @2,
@@ -91,7 +96,7 @@
             @"Reason": fixture[2],
             @"Created": created,
             @"Parts": @[@"Documents"],
-            @"PartHashes": @{@"Documents": @"fixture"},
+            @"PartHashes": @{@"Documents": hash},
             @"TotalBytes": fixture[4],
             @"SystemVersion": @"26.0",
         };

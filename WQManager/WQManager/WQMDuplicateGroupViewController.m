@@ -378,14 +378,34 @@
 {
     if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"DUPLICATE_TRASHING", @"正在移入回收站…")
         status:nil cancelHandler:nil]) return;
-    NSString *session = [WQMTrashStore createSessionForLevel:WQML(@"DUPLICATE_TRASH_SOURCE", @"重复文件清理")];
+    NSDictionary *apps = [_apps copy];
+    NSString *sourceLabel = WQML(@"DUPLICATE_TRASH_SOURCE", @"重复文件清理");
+    NSMutableDictionary<NSString *, NSDictionary *> *planned = [NSMutableDictionary new];
+    NSMutableArray<NSDictionary *> *entries = [NSMutableArray new];
+    for (WQMAuditFile *file in selected) {
+        WQMAppModel *app = apps[file.bundleIdentifier];
+        if (!app || planned[file.absolutePath]) continue;
+        NSDictionary *entry = @{
+            @"Name": [NSString stringWithFormat:@"item-%lu", (unsigned long)entries.count],
+            @"DisplayName": file.relativePath.lastPathComponent,
+            @"OriginalPath": file.absolutePath,
+            @"BundleID": app.bundleIdentifier,
+            @"Container": app.containerPath,
+            @"ContainerDevice": @(app.containerDevice),
+            @"ContainerInode": @(app.containerInode),
+            @"Bytes": @(file.bytes),
+            @"Directory": @NO,
+        };
+        planned[file.absolutePath] = entry;
+        [entries addObject:entry];
+    }
+    NSString *session = [WQMTrashStore prepareSessionForLevel:sourceLabel source:sourceLabel items:entries];
     if (!session.length) {
         [WQMLongOperationBanner.shared hide];
         [WQMAlertPresenter presentAlertWithTitle:WQML(@"DUPLICATE_TRASH_ACTION", @"移入回收站")
-                                             message:WQML(@"DUPLICATE_TRASH_UNAVAILABLE", @"无法创建回收站目录，请检查存储空间后重试。")];
+                                             message:WQML(@"TRASH_PREPARE_FAILED", @"无法保存还原信息，项目未移动。请检查可用空间。")];
         return;
     }
-    NSDictionary *apps = [_apps copy];
     WQMAppModel *recordApp = apps[selected.firstObject.bundleIdentifier];
     NSString *recordAppName = recordApp.displayName.length ? recordApp.displayName : WQML(@"DUPLICATE_MULTIPLE_APPS", @"多个 App");
     WQMOperationRecord *record = [WQMOperationStore beginOperation:WQMOperationKindDeleteFiles
@@ -398,11 +418,11 @@
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         NSMutableArray<NSDictionary *> *moved = [NSMutableArray new];
         unsigned long long movedBytes = 0;
-        NSUInteger failures = 0, index = 0;
+        NSUInteger failures = 0;
         for (WQMAuditFile *file in selected) {
-            index++;
+            NSDictionary *entry = planned[file.absolutePath];
             WQMAppModel *app = apps[file.bundleIdentifier];
-            if (!app || wq_process_id_for_bundle(app.bundleIdentifier) > 0) { failures++; continue; }
+            if (!entry || wq_process_id_for_bundle(app.bundleIdentifier) > 0) { failures++; continue; }
             int access = WQMOpenAppContainer(app);
             if (access < 0) { failures++; continue; }
             close(access);
@@ -412,31 +432,16 @@
                 [file.absolutePath hasPrefix:[app.containerPath stringByAppendingString:@"/"]];
             if (parent >= 0) close(parent);
             if (!valid) { wq_drop_grant(app.containerPath); failures++; continue; }
-            NSString *storedName = [NSString stringWithFormat:@"%03lu-%@", (unsigned long)index,
-                                    file.relativePath.lastPathComponent];
-            NSString *target = [session stringByAppendingPathComponent:storedName];
+            NSString *target = [session stringByAppendingPathComponent:entry[@"Name"]];
             NSError *error = nil;
             BOOL movedOK = [[NSFileManager defaultManager] moveItemAtPath:file.absolutePath toPath:target error:&error];
             wq_drop_grant(app.containerPath);
             if (!movedOK) { failures++; continue; }
             movedBytes += file.bytes;
-            [moved addObject:@{
-                @"Name": storedName,
-                @"DisplayName": file.relativePath.lastPathComponent,
-                @"OriginalPath": file.absolutePath,
-                @"BundleID": app.bundleIdentifier,
-                @"Container": app.containerPath,
-                @"ContainerDevice": @(app.containerDevice),
-                @"ContainerInode": @(app.containerInode),
-                @"Bytes": @(file.bytes),
-                @"Directory": @NO,
-            }];
+            [moved addObject:entry];
         }
-        if (moved.count) {
-            [WQMTrashStore recordSession:session source:WQML(@"DUPLICATE_TRASH_SOURCE", @"重复文件清理") items:moved];
-        } else {
-            // Nothing could be moved; do not leave an empty folder in the bin.
-            [[NSFileManager defaultManager] removeItemAtPath:session error:NULL];
+        if (!moved.count) {
+            [WQMTrashStore discardEmptySessionAtPath:session];
         }
         dispatch_async(dispatch_get_main_queue(), ^{
             [WQMLongOperationBanner.shared hide];

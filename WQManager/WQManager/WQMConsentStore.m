@@ -19,8 +19,9 @@ static NSString *const kWQMAcceptedDisclaimerVersion = @"WQMAcceptedDisclaimerVe
         @"• Keep an independent backup of important data.\n"
         @"• Close the target app during backup, restore, replace, and cleanup.\n"
         @"• A successful restore does not guarantee that login state, purchases, Keychain items, or App Group data can migrate.\n"
-        @"• Cleanup, replace, and restore require a scope preview and two independent confirmations.\n"
-        @"• System data, system caches, crash reports, App Groups, and Keychain are outside this app's scope.\n\n"
+        @"• Review the selected items and confirmation before cleanup, replacement, or restore.\n"
+        @"• Moving selected App Group files to the recycle bin can affect every app that shares the group.\n"
+        @"• System data, system caches, crash reports, and Keychain are outside this app's scope.\n\n"
         @"You are responsible for data loss, account issues, app failures, or other damage caused by using this software. "
         @"WQManager is not affiliated with Apple or the developers of managed apps.";
     }
@@ -30,8 +31,9 @@ static NSString *const kWQMAcceptedDisclaimerVersion = @"WQMAcceptedDisclaimerVe
     @"• 重要数据应保留独立备份。\n"
     @"• 备份、恢复、替换和清理期间应关闭目标 App。\n"
     @"• 恢复成功不代表登录状态、购买记录、Keychain 或 App Group 数据可以迁移。\n"
-    @"• 清理、替换和恢复前需要完成范围提示与二次确认。\n"
-    @"• 系统数据、系统缓存、崩溃日志、App Groups 和 Keychain 不在本应用处理范围。\n\n"
+    @"• 清理、替换和恢复前，请核对选中的项目和确认提示。\n"
+    @"• 将选中的 App Group 文件移到回收站，可能影响共用这个容器的所有 App。\n"
+    @"• 系统数据、系统缓存、崩溃日志和 Keychain 不在本应用处理范围。\n\n"
     @"因使用本软件导致的数据丢失、账号异常、App 故障或其他损失，由使用者自行承担。"
     @"本软件与 Apple 及被管理的 App 开发者无关联。";
 }

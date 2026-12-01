@@ -10,6 +10,7 @@
 #import "WQMLegalViewController.h"
 #import "WQMLanguageManager.h"
 #import "WQMMainTabBarController.h"
+#import "WQMMigrationTransfer.h"
 #import "WQMSharedInbox.h"
 #import "WQMTheme.h"
 #import "WQMHousekeeping.h"
@@ -25,6 +26,7 @@
 @interface SceneDelegate ()
 
 @property (nonatomic, strong) NSURL *pendingImportURL;
+@property (nonatomic, copy) NSString *pendingMigrationCode;
 @property (nonatomic) BOOL processingSharedInbox;
 @property (nonatomic) BOOL pendingManualImportPicker;
 
@@ -116,33 +118,54 @@
 
 - (void)enqueueImportFromURLContexts:(NSSet<UIOpenURLContext *> *)contexts
 {
-    BOOL requestedSharedImport = NO;
+    BOOL capturedMigrationCode = NO;
     for (UIOpenURLContext *context in contexts) {
-        NSURL *url = context.URL;
-        if ([url.scheme caseInsensitiveCompare:@"wqmanager"] == NSOrderedSame &&
-            [url.host caseInsensitiveCompare:@"import"] == NSOrderedSame) {
-            self.pendingManualImportPicker = YES;
-            requestedSharedImport = YES;
-            continue;
+        if ([self classifyOpenURL:context.URL]) {
+            capturedMigrationCode = YES;
+            break;
         }
-        if (!url.isFileURL ||
-            [url.pathExtension caseInsensitiveCompare:@"wqbackup"] != NSOrderedSame) {
-            continue;
-        }
-        self.pendingManualImportPicker = NO;
-        self.pendingImportURL = url;
-        break;
     }
-    if (requestedSharedImport) {
-        [self enqueuePendingSharedInbox];
-    } else {
+    if (capturedMigrationCode) {
         dispatch_async(dispatch_get_main_queue(), ^{ [self processPendingImport]; });
+        return;
     }
+    if (!self.pendingImportURL && self.pendingManualImportPicker) {
+        [self enqueuePendingSharedInbox];
+        return;
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{ [self processPendingImport]; });
+}
+
+/// 记录一条外部链接的意图。返回 YES 表示它是迁移码，扫描应立即结束。
+- (BOOL)classifyOpenURL:(NSURL *)url
+{
+    if ([url.scheme caseInsensitiveCompare:@"wqmanager"] == NSOrderedSame) {
+        if ([url.host caseInsensitiveCompare:@"receive"] == NSOrderedSame) {
+            // 系统相机扫到的迁移码以 deep link 进来；只接受 WQMMigrationCode 能校验通过的，
+            // 否则任意链接都能把接收页顶到用户面前。
+            if (![WQMMigrationCode parse:url.absoluteString]) return NO;
+            self.pendingMigrationCode = url.absoluteString;
+            self.pendingImportURL = nil;
+            self.pendingManualImportPicker = NO;
+            return YES;
+        }
+        if ([url.host caseInsensitiveCompare:@"import"] == NSOrderedSame) {
+            self.pendingManualImportPicker = YES;
+            self.pendingMigrationCode = nil;
+            return NO;
+        }
+        return NO;
+    }
+    if (!url.isFileURL || [url.pathExtension caseInsensitiveCompare:@"wqbackup"] != NSOrderedSame) return NO;
+    self.pendingManualImportPicker = NO;
+    self.pendingMigrationCode = nil;
+    self.pendingImportURL = url;
+    return NO;
 }
 
 - (void)enqueuePendingSharedInbox
 {
-    if (self.pendingImportURL || self.processingSharedInbox) return;
+    if (self.pendingImportURL || self.pendingMigrationCode || self.processingSharedInbox) return;
     self.processingSharedInbox = YES;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSError *error = nil;
@@ -150,7 +173,7 @@
         dispatch_async(dispatch_get_main_queue(), ^{
             self.processingSharedInbox = NO;
             if (!url) {
-                if (self.pendingManualImportPicker) [self processPendingImport];
+                if (self.pendingManualImportPicker || self.pendingMigrationCode) [self processPendingImport];
                 return;
             }
             self.pendingManualImportPicker = NO;
@@ -163,8 +186,9 @@
 - (void)processPendingImport
 {
     NSURL *url = self.pendingImportURL;
+    NSString *migrationCode = self.pendingMigrationCode;
     BOOL manualPicker = self.pendingManualImportPicker;
-    if ((!url && !manualPicker) || ![WQMConsentStore hasAcceptedCurrentDisclaimer]) return;
+    if ((!url && !manualPicker && !migrationCode) || ![WQMConsentStore hasAcceptedCurrentDisclaimer]) return;
     WQMMainTabBarController *main = nil;
     UIViewController *root = self.window.rootViewController;
     if ([root isKindOfClass:WQMMainTabBarController.class]) {
@@ -180,6 +204,12 @@
         root = self.window.rootViewController;
         if (![root isKindOfClass:WQMMainTabBarController.class]) return;
         main = (WQMMainTabBarController *)root;
+    }
+    if (migrationCode) {
+        self.pendingMigrationCode = nil;
+        [self.window makeKeyAndVisible];
+        [main openMigrationCode:migrationCode];
+        return;
     }
     if (!url && manualPicker) {
         self.pendingManualImportPicker = NO;

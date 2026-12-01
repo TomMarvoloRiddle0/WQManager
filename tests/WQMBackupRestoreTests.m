@@ -1,6 +1,8 @@
 #import <Foundation/Foundation.h>
 #import "WQMBackupService.h"
 #import "WQMBackupArchiveService.h"
+#import "WQMMigrationTransfer.h"
+#import "WQMWiFiShareSession.h"
 #import "WQMRestoreService.h"
 #import "WQMBackupStore.h"
 #import "WQMStorageService.h"
@@ -47,7 +49,85 @@ BOOL wq_purge_contents(NSString *path, unsigned long long *freed) {
 }
 static void Write(NSString *path, NSString *text) { [NSFileManager.defaultManager createDirectoryAtPath:path.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil]; [text writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil]; }
 static NSString *Read(NSString *path) { return [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil]; }
+static WQMBackupRecord *TestMigration(WQMBackupRecord *backup)
+{
+    if (!backup) return nil;
+    __block NSURL *file = nil;
+    __block NSString *digest = nil;
+    __block NSError *error = nil;
+    __block BOOL finished = NO;
+    [[WQMBackupArchiveService new] prepareMigrationForBackup:backup
+        completion:^(NSURL *url, NSString *checksum, NSError *failure) {
+            file = url; digest = checksum; error = failure; finished = YES;
+        }];
+    Check(Wait(^BOOL{ return finished; }) && file && digest.length == 64, error.localizedDescription ?: @"pack verified backup");
+    if (!file) return nil;
+    WQMWiFiShareSession *sender = [[WQMWiFiShareSession alloc] initWithFile:file];
+    __block NSURL *link = nil;
+    __block NSString *message = nil;
+    [sender startWithUpdate:^(NSURL *url, NSString *why) { link = url; message = why; }];
+    Check(Wait(^BOOL{ return link || message; }) && link, message ?: @"start migration listener");
+    WQMMigrationCode *valid = [WQMMigrationCode parse:[WQMMigrationCode codeWithDownloadURL:link digest:digest] ?: @""];
+    Check(valid != nil, @"parse the actual session URL in a transfer code");
+    NSURL *external = [NSURL URLWithString:@"http://203.0.113.10:8080/bd09820c-cf18-4996-91c1-b464ccb7ac3a"];
+    Check([WQMMigrationCode codeWithDownloadURL:external digest:digest] == nil, @"network import accepts local transfer codes only");
+    // 系统相机扫到的迁移码会以 deep link 进来，SceneDelegate 只放行 parse 通过的字符串。
+    if (valid) {
+        NSString *validCode = [WQMMigrationCode codeWithDownloadURL:valid.URL digest:digest];
+        Check([validCode hasPrefix:@"wqmanager://receive?"] && [WQMMigrationCode parse:validCode] != nil,
+              @"a receive deep link round-trips through the code parser");
+        Check([WQMMigrationCode parse:[validCode stringByReplacingOccurrencesOfString:@"wqmanager://receive"
+                                                                          withString:@"wqmanager://import"]] == nil,
+              @"an import deep link is not accepted as a migration code");
+        Check([WQMMigrationCode parse:[validCode stringByAppendingString:@"&extra=1"]] == nil,
+              @"a migration code with extra query items is rejected");
+        NSURLComponents *externalCode = [NSURLComponents new];
+        externalCode.scheme = @"wqmanager";
+        externalCode.host = @"receive";
+        externalCode.queryItems = @[[NSURLQueryItem queryItemWithName:@"url"
+            value:@"http://203.0.113.10:8080/bd09820c-cf18-4996-91c1-b464ccb7ac3a"],
+            [NSURLQueryItem queryItemWithName:@"sha256" value:digest]];
+        Check([WQMMigrationCode parse:externalCode.string] == nil,
+              @"a migration code pointing off the local network is rejected");
+    }
+    NSUInteger baseline = WQMBackupStore.allBackups.count;
+    WQMMigrationTransfer *receiver = [WQMMigrationTransfer new];
+    __block WQMBackupRecord *imported = nil;
+    void (^receive)(WQMMigrationCode *) = ^(WQMMigrationCode *code) {
+        finished = NO;
+        [receiver receiveCode:code progress:^(int64_t done, int64_t total) {}
+            verifying:^{} importing:^{} completion:^(WQMBackupRecord *result, NSError *failure) {
+                imported = result; error = failure; finished = YES;
+            }];
+    };
+    if (valid) {
+        NSString *wrongDigest = [digest stringByReplacingCharactersInRange:NSMakeRange(0, 1)
+            withString:[digest hasPrefix:@"0"] ? @"1" : @"0"];
+        WQMMigrationCode *wrong = [WQMMigrationCode parse:[WQMMigrationCode codeWithDownloadURL:link digest:wrongDigest]];
+        receive(wrong);
+        Check(Wait(^BOOL{ return finished; }) && error && !imported && WQMBackupStore.allBackups.count == baseline,
+              @"transfer with incorrect checksum leaves the backup store unchanged");
+        receive(valid);
+        Check(Wait(^BOOL{ return finished; }) && imported && [imported.requestedParts isEqual:backup.requestedParts] &&
+              [imported.partHashes isEqual:backup.partHashes], error.localizedDescription ?: @"Wi-Fi migration preserves the content and restore scope");
+        WQMBackupRecord *saved = imported;
+        receive(valid);
+        [receiver cancel];
+        Check(Wait(^BOOL{ return finished; }) && !error && !imported && WQMBackupStore.allBackups.count == baseline + 1,
+              @"cancelled download publishes no backup");
+        [sender stop];
+        receive(valid);
+        Check(Wait(^BOOL{ return finished; }) && error && !imported && WQMBackupStore.allBackups.count == baseline + 1,
+              @"closed sender produces a recoverable error without importing");
+        imported = saved;
+    }
+    [sender stop];
+    [NSFileManager.defaultManager removeItemAtURL:file.URLByDeletingLastPathComponent error:nil];
+    return imported;
+}
+
 int main(void) { @autoreleasepool {
+    setenv("WQM_UI_WIFI_LOOPBACK", "1", 1);
     NSString *base = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     containerRoot = [base stringByAppendingPathComponent:@"Container"];
     NSString *backupRoot = [base stringByAppendingPathComponent:@"AppBackups"];
@@ -59,6 +139,7 @@ int main(void) { @autoreleasepool {
     NSString *selected = [containerRoot stringByAppendingPathComponent:@"Library/Preferences/value.txt"];
     NSString *sibling = [containerRoot stringByAppendingPathComponent:@"Library/Caches/untouched.txt"];
     NSString *document = [containerRoot stringByAppendingPathComponent:@"Documents/untouched.txt"];
+    Write([containerRoot stringByAppendingPathComponent:@"Library/Preferences/子目录/空.txt"], @"");
     Write(selected, @"old selected"); Write(sibling, @"keep cache"); Write(document, @"keep documents");
     struct stat st; lstat(containerRoot.fileSystemRepresentation, &st);
     WQMAppModel *app = [[WQMAppModel alloc] initWithBundleIdentifier:@"com.fixture.restore" displayName:@"Fixture" containerPath:containerRoot dataSize:1];
@@ -84,6 +165,26 @@ int main(void) { @autoreleasepool {
     Check(Wait(^BOOL{ return finished; }) && restored, @"real restore service restores selected nested directory");
     Check([Read(selected) isEqual:@"old selected"], @"selected payload restored");
     Check([Read(sibling) isEqual:@"keep cache"] && [Read(document) isEqual:@"keep documents"], @"sibling and unselected roots untouched");
+    WQMBackupRecord *migrated = TestMigration(backup);
+    NSString *newRoot = [base stringByAppendingPathComponent:@"ReinstalledContainer"];
+    NSString *newSelected = [newRoot stringByAppendingPathComponent:@"Library/Preferences/value.txt"];
+    Write(newSelected, @"fresh install");
+    struct stat newStat = {0};
+    Check(lstat(newRoot.fileSystemRepresentation, &newStat) == 0 &&
+          (newStat.st_dev != st.st_dev || newStat.st_ino != st.st_ino), @"reinstalled fixture has a new container identity");
+    WQMAppModel *reinstalled = [[WQMAppModel alloc] initWithBundleIdentifier:app.bundleIdentifier
+        displayName:app.displayName containerPath:newRoot dataSize:1];
+    reinstalled.accessAvailable = reinstalled.identityKnown = reinstalled.sizeKnown = YES;
+    reinstalled.containerDevice = newStat.st_dev;
+    reinstalled.containerInode = newStat.st_ino;
+    finished = NO; restored = NO;
+    Write([newRoot stringByAppendingPathComponent:@"Documents/preserved.txt"], @"keep fresh documents");
+    [[WQMRestoreService new] restoreBackup:migrated ?: backup toApp:reinstalled progress:nil
+        completion:^(BOOL success, NSString *message, NSError *error) { restored = success; finished = YES; }];
+    Check(Wait(^BOOL{ return finished; }) && restored && [Read(newSelected) isEqual:@"old selected"],
+          @"same bundle ID restores to a newly indexed container with a different identity");
+    Check([Read([newRoot stringByAppendingPathComponent:@"Documents/preserved.txt"]) isEqual:@"keep fresh documents"],
+          @"migration restore preserves fresh data outside the backed-up scope");
     WQMLoadProfileSetCurrent(WQMLoadProfileLowLoad);
     Write(selected, @"new low-load data");
     finished = NO; restored = NO;
@@ -112,6 +213,54 @@ int main(void) { @autoreleasepool {
     finished = NO; __block WQMBackupRecord *linked;
     [[WQMBackupService new] backupApp:app selection:selection reason:@"" progress:nil completion:^(WQMBackupRecord *record, NSError *error) { linked = record; finished = YES; }];
     Check(Wait(^BOOL{ return finished; }) && linked == nil, @"linked selection ancestors rejected by backup service");
+    // A preview uses requested paths, even if the backup had no payload for one of them.
+    NSString *absent = [containerRoot stringByAppendingPathComponent:@"Documents/Absent"];
+    NSString *unknown = [containerRoot stringByAppendingPathComponent:@"Documents/Unreadable"];
+    WQMBackupScopeDescriptor *wideSelection = [WQMBackupScopeDescriptor descriptorForPaths:
+        @[@"Documents/Absent", @"Documents/Unreadable", @"Documents/Included"]];
+    NSString *included = [containerRoot stringByAppendingPathComponent:@"Documents/Included/value.txt"];
+    Write(included, @"saved");
+    finished = NO;
+    __block WQMBackupRecord *wideBackup;
+    [[WQMBackupService new] backupApp:app selection:wideSelection reason:@"" progress:nil
+        completion:^(WQMBackupRecord *record, NSError *error) { wideBackup = record; finished = YES; }];
+    Check(Wait(^BOOL{ return finished; }) && wideBackup.parts.count == 1 && wideBackup.requestedParts.count == 3,
+          @"backup manifest preserves requested but absent paths");
+    Write(included, @"current");
+    Write([absent stringByAppendingPathComponent:@"created-later.txt"], @"new");
+    Write(unknown, @"file instead of directory");
+    __block BOOL verified = NO;
+    __block NSDictionary<NSString *, NSNumber *> *impacts;
+    void (^inspect)(void) = ^{
+        finished = NO;
+        [WQMRestoreService inspectBackup:wideBackup targetApp:app
+            completion:^(BOOL ok, NSDictionary<NSString *, NSNumber *> *result, NSString *message) {
+            verified = ok; impacts = result; finished = YES;
+        }];
+    };
+    if (wideBackup) {
+        inspect();
+        Check(Wait(^BOOL{ return finished; }) && verified, @"preview verifies backup contents");
+        Check([impacts[@"Documents/Absent"] isEqual:@(WQMRestorePartImpactClear)], @"preview shows that a requested but absent backup path will be cleared");
+        Check([impacts[@"Documents/Included"] isEqual:@(WQMRestorePartImpactReplace)], @"changed bytes are shown as replacement");
+        Check([impacts[@"Documents/Unreadable"] isEqual:@(WQMRestorePartImpactUnknown)], @"non-directory target is shown as unknown");
+        Check(impacts[@"Documents/untouched.txt"] == nil && [Read(document) isEqual:@"keep documents"], @"preview leaves unrelated content alone");
+        [NSFileManager.defaultManager removeItemAtPath:unknown error:nil];
+        finished = NO; restored = NO;
+        [[WQMRestoreService new] restoreBackup:wideBackup toApp:app progress:nil
+            completion:^(BOOL success, NSString *message, NSError *error) { restored = success; finished = YES; }];
+        Check(Wait(^BOOL{ return finished; }) && restored, @"restore succeeds after the unavailable path is addressed");
+        Check(![NSFileManager.defaultManager fileExistsAtPath:[absent stringByAppendingPathComponent:@"created-later.txt"]],
+              @"the scope identified as clearing actually clears");
+        Check([Read(included) isEqual:@"saved"] && [Read(document) isEqual:@"keep documents"], @"restore replaces only the selected scope");
+        inspect();
+        Check(Wait(^BOOL{ return finished; }) && verified &&
+              [impacts[@"Documents/Included"] isEqual:@(WQMRestorePartImpactUnchanged)] &&
+              [impacts[@"Documents/Absent"] isEqual:@(WQMRestorePartImpactEmpty)], @"preview reports matching and empty paths after restore");
+        Write([wideBackup.path stringByAppendingPathComponent:@"Documents/Included/value.txt"], @"tampered");
+        inspect();
+        Check(Wait(^BOOL{ return finished; }) && !verified && impacts.count == 0, @"changed backup bytes fail verification");
+    }
     WQMLoadProfileSetCurrent(previous);
     [NSFileManager.defaultManager removeItemAtPath:base error:nil];
     // Leave injected roots pointing at this test's directory until process exit:

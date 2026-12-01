@@ -1030,15 +1030,27 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
     [self presentViewController:alert animated:YES completion:nil];
 }
 
-- (NSString *)trashFolderForLevel:(NSString *)level
-{
-    return [WQMTrashStore createSessionForLevel:level];
-}
-
 - (void)performDelete:(NSArray<NSDictionary<NSString *, id> *> *)picked operation:(NSString *)operation
 {
     NSString *level = [self currentPath];
-    NSString *trash = [self trashFolderForLevel:level];
+    NSMutableArray<NSDictionary *> *planned = [NSMutableArray new];
+    for (NSDictionary *child in picked) {
+        NSString *name = child[WQChildNameKey];
+        if (!name.length) continue;
+        [planned addObject:@{
+            @"Name": [NSString stringWithFormat:@"item-%lu", (unsigned long)planned.count],
+            @"DisplayName": name,
+            @"OriginalPath": [level stringByAppendingPathComponent:name],
+            @"Bytes": child[WQChildBytesKey] ?: @0,
+            @"Directory": child[WQChildIsDirectoryKey] ?: @NO,
+        }];
+    }
+    NSString *trash = [WQMTrashStore prepareSessionForLevel:level source:level items:planned];
+    if (!trash) {
+        [self presentMessage:WQML(@"LENS_DELETE", @"删除")
+                        body:WQML(@"TRASH_PREPARE_FAILED", @"无法保存还原信息，项目未移动。请检查可用空间。")];
+        return;
+    }
     WQMOperationRecord *record = [WQMOperationStore beginOperation:WQMOperationKindDeleteFiles
                                                           appName:_app.displayName
                                                  bundleIdentifier:_app.bundleIdentifier];
@@ -1049,25 +1061,17 @@ typedef NS_ENUM(NSInteger, WQMLensSortOrder) {
     unsigned long long freed = 0;
     NSUInteger removed = 0;
     NSMutableSet<NSString *> *names = [NSMutableSet new];
-    NSMutableArray<NSDictionary<NSString *, id> *> *moved = [NSMutableArray new];
-    for (NSDictionary<NSString *, id> *child in picked) {
-        NSString *name = child[WQChildNameKey];
-        if (!name.length) continue;
-        NSString *source = [level stringByAppendingPathComponent:name];
-        NSString *target = [trash stringByAppendingPathComponent:name];
-        if ([[NSFileManager defaultManager] moveItemAtPath:source toPath:target error:NULL]) {
-            freed += [child[WQChildBytesKey] unsignedLongLongValue];
+    for (NSDictionary *entry in planned) {
+        NSString *target = [trash stringByAppendingPathComponent:entry[@"Name"]];
+        if ([NSFileManager.defaultManager moveItemAtPath:entry[@"OriginalPath"] toPath:target error:NULL]) {
+            freed += [entry[@"Bytes"] unsignedLongLongValue];
             removed += 1;
-            [names addObject:name];
-            [moved addObject:@{
-                @"Name": name,
-                @"Bytes": child[WQChildBytesKey] ?: @0,
-                @"Directory": child[WQChildIsDirectoryKey] ?: @NO,
-            }];
+            [names addObject:entry[@"DisplayName"]];
         }
     }
-    if (moved.count) {
-        [WQMTrashStore recordSession:trash source:level items:moved];
+    if (!removed) {
+        [WQMTrashStore discardEmptySessionAtPath:trash];
+        record.safetyBackupPath = @"";
     }
     record.bytes = freed;
     record.finishedAt = NSDate.date;

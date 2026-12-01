@@ -6,6 +6,7 @@
 #import "WQMTrashStore.h"
 #import "WQAppsSupport.h"
 #import "WQMSharedInbox.h"
+#include <unistd.h>
 
 static NSString *const kWQMTrashFolder = @"SpaceLensTrash";
 static NSString *const kWQMTrashManifest = @"manifest.plist";
@@ -69,18 +70,45 @@ static NSString *const kWQMTrashItemDirectory = @"Directory";
     return path;
 }
 
-+ (void)recordSession:(NSString *)sessionPath
++ (BOOL)recordSession:(NSString *)sessionPath
                source:(nullable NSString *)sourcePath
                 items:(NSArray<NSDictionary<NSString *, id> *> *)items
 {
-    if (!sessionPath.length) return;
+    if (!sessionPath.length) return NO;
     NSDictionary *manifest = @{
         kWQMTrashManifestSource: sourcePath ?: @"",
         kWQMTrashManifestCreated: [NSDate date],
         kWQMTrashManifestItems: items ?: @[],
     };
-    [manifest writeToFile:[sessionPath stringByAppendingPathComponent:kWQMTrashManifest]
-               atomically:YES];
+    return [manifest writeToFile:[sessionPath stringByAppendingPathComponent:kWQMTrashManifest]
+                       atomically:YES];
+}
+
++ (nullable NSString *)prepareSessionForLevel:(nullable NSString *)level
+                                       source:(nullable NSString *)sourcePath
+                                        items:(NSArray<NSDictionary<NSString *, id> *> *)items
+{
+    if (!items.count) return nil;
+    NSString *session = [self createSessionForLevel:level];
+    if (!session) return nil;
+    if (![self recordSession:session source:sourcePath items:items]) {
+        [self discardEmptySessionAtPath:session];
+        return nil;
+    }
+    return session;
+}
+
++ (void)discardEmptySessionAtPath:(NSString *)sessionPath
+{
+    NSArray<NSString *> *entries = [NSFileManager.defaultManager contentsOfDirectoryAtPath:sessionPath error:NULL];
+    if (!entries) return;
+    if ([entries isEqualToArray:@[kWQMTrashManifest]]) {
+        NSString *manifest = [sessionPath stringByAppendingPathComponent:kWQMTrashManifest];
+        if (unlink(manifest.fileSystemRepresentation) != 0) return;
+    } else if (entries.count) {
+        return;
+    }
+    (void)rmdir(sessionPath.fileSystemRepresentation);
 }
 
 + (NSArray<WQMTrashSession *> *)sessions

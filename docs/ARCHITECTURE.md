@@ -7,7 +7,7 @@ to provide, and where the sharp edges are.
 
 **Goals**
 
-- Operate on one app's data container at a time, with explicit user intent.
+- Scope file operations to the container and items selected by the user.
 - Never touch system data, system groups, daemons, SpringBoard caches or the
   Keychain.
 - Make destructive operations recoverable where the platform allows it: staged
@@ -107,10 +107,9 @@ file is removed after the share sheet finishes. Other container categories and
 write capability are explicitly untested. Simulator fixtures are marked as
 synthetic and do not establish device compatibility.
 
-The visible app/extension version remains 0.4, with an increasing build number.
-`WQMReleaseVersion` is the internal release revision used by update detection
-and matches the Git tag, avoiding repeated update prompts from comparing 0.4
-against older 0.4.x releases.
+The app and share extension display version `0.6.2` (build `8`). Update checks
+compare `WQMReleaseVersion` with the GitHub release tag. See
+[Building](BUILDING.md#identifiers-used-by-this-repository) for version metadata.
 
 ### Shared containers and extensions
 
@@ -121,18 +120,6 @@ and which returns container names, not paths) and the group paths the
 LaunchServices store names. On a device with 244 groups both sources agree, and
 the screen shows all of them — the container manager query (class 7) adds
 nothing beyond this build's own group on the current runtime.
-
-Ownership is a separate question from existence. Only the group named in this
-build's entitlement is `Verified`; a `group.<bundle id>` name with that app
-installed is `Suspected`; everything else is `Unknown` with
-`NoMembershipSource`. That verdict is what gates cleanup, so listing every
-container never widens what can be deleted.
-
-`WQManager/WQManager/WQMAccessDiagnostics.m`-style evidence is also available on
-a signed install: setting the `WQMContainerReport` default writes
-`Caches/container-report.json` with the raw sources and the resulting entries,
-which `devicectl device copy from --domain-type appDataContainer` retrieves
-without a debugger.
 
 Sources are recorded separately and shown to the user: the signed entitlement of
 this build (`SecTaskCopyValueForEntitlement`), the container-manager query already
@@ -174,36 +161,23 @@ still lists every extension container. The result therefore carries
 `appGroupEntitled`, and the screen names the signing limit instead of presenting
 "0 shared containers" as a property of the device.
 
-The overview is read-only. Browsing lists and previews through the existing
-read-only file paths; the only outward action is exporting a copy of the entries
-the user selected, staged under `NSTemporaryDirectory()` and removed when the
-share sheet closes. Nothing writes into a shared container, and restoring one is
-still an open question rather than an implemented path.
+Browsing, previews, and exports read the source. An export stages copies of
+selected items and removes them when sharing finishes. Extension containers
+support browsing, previewing, and exporting when readable.
 
 ### Cleaning a shared container
 
-Cleanup is gated by capability, not by ownership. On device, `open(..., O_CREAT |
-O_EXCL)` plus `unlink` inside a foreign App Group returned errno 0, so the
-filesystem (through the container token) does allow it. Ownership cannot be
-proven for those containers, so the browser states the risk in the footer and in
-the confirmation instead of pretending to know the owner: the files go to the
-WQManager recycle bin and can be restored from there. There is one code path for
-every trigger: the long-press context menu builds the same single-row batch the
-selection bar would, and both call `confirmMoveToTrashForRows:`.
+The browser offers Move to Recycle Bin for readable App Groups. The
+ownership label describes the available evidence. The confirmation explains
+that other apps sharing the group lose access to the moved items immediately.
+A move can fail even when the container is readable, and a partial move is
+reported as a failure with the number of items left in place.
 
-Cleanup is gated on the entitlement, not on a guess. Only the App Group this
-build declares is writable: its row is marked "can clean up", the browser offers
-a destructive button beside Export, and everything else stays read-only. The
-container's `ownBuild` flag is the proof; a group we merely suspect we belong to
-never gets the button, because moving files out of another app's group would
-break it silently.
-
-The move is a two-step gate for batches and folders (scope alert, then the typed
-word) and a single scope alert for one file. Nothing is unlinked: items go into
-`SpaceLensTrash` under the WQManager App Group, with a manifest that records the
-source folder, so Settings › Recycle Bin can restore them to where they were. Each
-move writes a `WQMOperationKindDeleteFiles` record with the container as its
-scope, so History shows what left which container.
+Selection and long-press actions use the same confirmation flow. Moving a
+single file requires scope confirmation. Folders and batches also require a
+typed confirmation. Successful moves record the source folder in the bin
+manifest and appear in History. Individual items can be restored from
+Settings › Space Lens Bin if the original destination is accessible and free.
 
 ### Storage trends
 
@@ -219,7 +193,7 @@ an edge, and consecutive scans seconds apart keep a minimum horizontal gap.
 
 ### Identity checks
 
-Every destructive operation re-verifies, immediately before deletion:
+The per-app cache cleaner re-verifies, immediately before deletion:
 
 - the container's `st_dev` / `st_ino` match the values captured at scan time;
 - the canonical path is inside the expected container;
@@ -305,7 +279,7 @@ complete indexes, excludes manifests, and distinguishes metadata from optional
 streamed SHA-256 content comparison. Exact hashing verifies the file identity
 captured at index time and rejects mutations while reading.
 
-### Directory snapshots (unreleased)
+### Directory snapshots (0.5.1)
 
 `WQMDirectorySnapshot` turns one `WQMFileCatalog` walk into a metadata-only
 record: total bytes, per-folder byte and file counts, and the largest files.
@@ -420,11 +394,141 @@ Restore only targets the same bundle identifier. The high-level sequence:
 Interrupted or failed operations are recorded in the operation store with
 enough context for the recovery UI.
 
+### Restore Center (0.6.2)
+
+`WQMRestoreWorkbenchViewController` sits in front of the state machine as an
+inspection step. It is built in one of two shapes:
+
+| Entry | Initializer | What it can show |
+|---|---|---|
+| Apps → an app → Restore Center | `initWithBackups:targetApp:restore:` | the app's backup timeline, newest first, plus the impact preview |
+| Backups → a backup → Restore Center | `initWithBackup:targetApp:restore:` | one backup; impact preview only when a target app is attached |
+| After a migration import | `initWithBackup:targetApp:nil restore:nil` | package verification, then the user attaches a target by opening the app |
+
+`+[WQMRestoreService inspectBackup:targetApp:completion:]` runs
+`WQMRestoreVerifyBackup` first and then computes one impact per requested part:
+
+- a part present in both the backup and the container is compared by
+  `WQAppsSupportTreeContentSignatureCancellable` against the stored part hashes,
+  yielding `Unchanged` or `Replace`, and `Add` when the target lacks it;
+- a part requested but absent from the backup is `lstat`ed: absent or empty is
+  `Empty`, non-empty is `Clear`, because apply purges requested parts before
+  copying the ones the backup carries;
+- anything unreadable is `Unknown`.
+
+The continue button stays disabled unless the verification passed, every
+requested part produced an impact, and no impact is `Unknown`. The typed-name
+confirmation stays where it was: the workbench only narrows what the user is
+agreeing to, it does not replace `WQMConfirmationGate` or the safety backup.
+
 In the low-load profile steps 4 and 5 compare metadata captured after the first
 verification instead of re-reading every byte, and apply/rollback keep their
 post-copy hash check.
 
+## Wi-Fi sharing and migration (0.6.2)
+
+Both features move bytes between two devices on the same network; neither uses a
+server, an account or a cloud bucket.
+
+### Wi-Fi Share — one file to one browser
+
+`WQMWiFiShareSession` opens an `nw_listener` on a secure-TCP parameter set with
+the TLS protocol disabled (`nw_parameters_create_secure_tcp(NW_PARAMETERS_DISABLE_PROTOCOL, ...)`)
+and requires the Wi-Fi interface. There is no encryption layer beyond the
+network; the UI says so and asks the user to use a trusted network.
+
+| Bound | Value |
+|---|---|
+| Request header | 8 KiB (`WQMShareHeaderLimit`) |
+| Chunk size | 64 KiB (`WQMShareChunkSize`) |
+| Connections | 3 (`WQMShareConnectionLimit`) |
+| Peer idle timeout | 20 s, one-shot timer per connection |
+| Session lifetime | 15 minutes, then `WIFI_EXPIRED` |
+| Address / port wait | 8 s each |
+
+The URL is `http://<wifi-address>:<port>/<lowercase-uuid>`; the UUID is random
+per session and the path must match it exactly. Only `GET` and `HEAD` are
+answered — anything else, including any other path, gets a 404 and a closed
+connection. The response sets `Content-Type: application/octet-stream`, an
+RFC 5987 `filename*=UTF-8''…`, `Content-Length`, `Cache-Control: no-store`,
+`X-Content-Type-Options: nosniff` and `Connection: close`. The staged file is
+opened with `O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK` and must be a regular
+file. Losing the Wi-Fi path, leaving the screen, backgrounding the app or the
+15-minute deadline ends the session and deletes the staged copy.
+
+### Wi-Fi Transfer — a whole backup to a second device
+
+The sender packs the backup on a worker into
+`NSTemporaryDirectory()/WQMExport-Migration-<UUID>/<name>.wqmtransfer`, then
+shows the same QR/link UI. The transfer code is
+`wqmanager://receive?url=<http download URL>&sha256=<64 lowercase hex>`.
+
+`WQMMigrationCode parse:` is the only gate, and it is strict by design:
+
+- code length ≤ 600, scheme and host exact, empty path, no user, password, port
+  or fragment, exactly two query items;
+- the digest must be 64 lowercase hex characters;
+- the download URL must be plain `http` (not `https`), must carry a host, a port
+  in 1024–65535, and a `/<lowercase-uuid>` path of exactly 37 characters;
+- the host must be a private/local address: 10/8, 172.16/12, 192.168/16 or
+  169.254/16 for IPv4, `fc00::/7` for IPv6. `127.0.0.1` is allowed only in a
+  Debug build that also sets `WQM_UI_WIFI_LOOPBACK`, which is how the simulator
+  UI tests exercise both ends.
+
+The receiver downloads into `NSTemporaryDirectory()/WQMImport-Migration-<UUID>`
+with an ephemeral session: no URLCache, no cookies, no stored credentials,
+`allowsCellularAccess = NO`, a 25 s request timeout, a 15-minute resource
+timeout and redirects refused outright. The accepted size is
+`(freeBytes - WQM_MIN_FREE_SPACE) / 2`, so a transfer can never fill the device.
+The response must be `200`, must carry a positive `Content-Length`, and the
+received byte count must equal it.
+
+`WQMMigrationArchive` wraps AppleArchive with a deliberately narrow shape: it
+writes only `TYP`, `PAT`, `MOD` and `DAT`, accepts only `REG` and `DIR` on the
+way in, and rejects a header whose field count is not exactly 4 (file) or 3
+(directory). Links, ACLs and extended attributes therefore cannot survive a
+round trip. Entry limits are 500,000 entries and `PATH_MAX` paths; path
+components must be non-empty, shorter than 128 bytes, free of backslashes and
+control characters, and never `.` or `..`; the parent directory must already
+have been created by an earlier `DIR` entry. Files are created with
+`O_CREAT|O_EXCL|O_NOFOLLOW`, directories are `chmod`ed last in reverse order, and
+a failure removes the half-written directory. The sender computes one SHA-256
+over the whole package; the receiver checks it before unpacking.
+
+After unpacking, `-[WQMBackupArchiveService importStagedMigrationAtURL:completion:]`
+re-verifies the record and `WQMArchiveVerifyPayload`, records an import
+operation, publishes the backup under
+`<backupRoot>/<bundleIdentifier>/<timestamp>`, re-reads the record as a second
+check, and deletes the target on any mismatch. The backup then lands in the
+Restore Center preview, where the user still has to choose a target app and
+confirm.
+
+### Entry points
+
+- `wqmanager://receive?…` from the system Camera is routed by `SceneDelegate` →
+  `WQMMainTabBarController openMigrationCode:` → the receiver, pre-filled.
+  Anything `WQMMigrationCode parse:` rejects is dropped silently rather than
+  opening the receiver on an attacker-chosen string.
+- `wqmanager://import` and `.wqbackup` file URLs keep going to the manual import
+  picker and the shared-import path.
+- **Read Code from Photo** (`WQMMigrationCardReader`) lets the receiver find the
+  same code in a screenshot: a `PHPickerViewController` hands over an
+  `NSItemProvider`, the receiver reads the bytes while the temporary URL is
+  still alive, and `VNDetectBarcodesRequest` is restricted to
+  `VNBarcodeSymbologyQR`. A payload only counts when it starts with
+  `wqmanager://receive?` **and** passes `WQMMigrationCode parse:`, so a stray QR
+  in the same frame cannot shadow the code. The reader walks at most 12 frames,
+  each with its own autorelease pool; images above 24 megapixels are decoded as
+  a 2400 px thumbnail (`kCGImageSourceCreateThumbnailWithTransform` also bakes
+  in the EXIF rotation), and images under 720 px wide get one 720 px upscale
+  pass because a code cropped inside a chat screenshot is often small. The
+  receiver refuses provider payloads over 40 MB before decoding and arms a 45 s
+  watchdog, so a provider that never calls back cannot leave the row spinning.
+  Leaving the page abandons the read (the generation counter is bumped), so a
+  late decode cannot present an alert over the screen the user went back to.
+
 ## Load profiles
+
 
 Backup and restore run through `WQMLoadController` (`WQMLoadController.h/.m`),
 which chooses the dispatch QoS, the batch size and the pause between batches:
@@ -527,14 +631,27 @@ heights that clip large text.
 
 ## Security and privacy
 
-- All processing is local; there is no backend.
-- The only outbound request is the public iTunes Lookup for icons.
+- All processing is local; there is no backend and no cloud storage.
+- The app uses Apple's public iTunes Lookup for some icons and contacts GitHub
+  when the user taps Check for Updates.
 - Backups and logs live inside the app container (and optionally the App Group
   inbox), protected by iOS file protection.
 - The app does not read other apps' bundles; it only touches data containers for
   which it holds a sandbox extension.
 - The share extension validates package structure and hashes before handing a
   package to the main app.
+- Shared-container writes need a readable container and a verified write, not
+  ownership: the confirmation states which other apps may lose access, and the
+  move goes to the recycle bin so it stays restorable.
+- The two network features are inbound-facing and deliberately small: one
+  listener on the Wi-Fi interface with a random per-session path, a 15-minute
+  lifetime, a `GET`/`HEAD`-only protocol, and a 3-connection cap; a receiver that
+  accepts only http URLs on private address space, refuses redirects, caps the
+  download at half the free space and verifies one SHA-256 before unpacking.
+  Transfers are not encrypted — that is stated in the UI, and the design assumes
+  a trusted local network.
+- `NSAllowsLocalNetworking` is the only ATS relaxation, so it covers local
+  addresses only; arbitrary cleartext to the public internet stays blocked.
 
 ## Known sharp edges
 
@@ -546,3 +663,7 @@ heights that clip large text.
   must stay cancellable.
 - Files can change between scan and delete; identity and hash checks are
   best-effort, not a transaction.
+- A migration receiver on an IPv6-only Wi-Fi network only accepts `fc00::/7`
+  hosts, so a device that hands out global unicast IPv6 addresses reports
+  `MIGRATION_NETWORK_SCOPE` ("this network address is not suitable for a
+  transfer"). Recovering there needs a manual `.wqbackup` export instead.

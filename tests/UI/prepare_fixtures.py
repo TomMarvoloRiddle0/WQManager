@@ -14,6 +14,9 @@ udid = sys.argv[1] if len(sys.argv) > 1 else 'booted'
 container = subprocess.check_output(['xcrun', 'simctl', 'get_app_container', udid, 'mumu.pduola.WQManager', 'data'], text=True).strip()
 root = Path(container) / 'tmp/WQMContainerFixture/Documents'
 root.mkdir(parents=True, exist_ok=True)
+identity_plist = root.parent / '.com.apple.mobile_container_manager.metadata.plist'
+with identity_plist.open('wb') as file:
+    plistlib.dump({'MCMMetadataIdentifier': 'com.tencent.xin'}, file)
 # The directory snapshot UI test appends to this file between captures.
 cache = root.parent / 'Library/Caches/fixture-cache.bin'
 cache.parent.mkdir(parents=True, exist_ok=True)

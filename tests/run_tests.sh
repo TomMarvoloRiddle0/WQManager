@@ -75,7 +75,7 @@ clang \
   "$SOURCE_DIR/WQMBackupSelection.m" \
   "$SOURCE_DIR/WQMBackupStore.m" \
   "$SOURCE_DIR/WQMOperationStore.m" \
-  "$SOURCE_DIR/WQMBackupArchiveService.m" \
+  -lAppleArchive "$SOURCE_DIR/WQMMigrationArchive.m" "$SOURCE_DIR/WQMBackupArchiveService.m" \
   "$ROOT/tests/WQMBackupArchiveTests.m" \
   -o "$OUTPUT_DIR/WQMBackupArchiveTests"
 
@@ -205,6 +205,12 @@ clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
   "$SOURCE_DIR/WQMFileCatalog.m" "$ROOT/tests/WQMFileCatalogTests.m" -o "$OUTPUT_DIR/WQMFileCatalogTests"
 "$OUTPUT_DIR/WQMFileCatalogTests"
 
+clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation -framework CoreFoundation \
+  "$SOURCE_DIR/WQMLanguageManager.m" "$SOURCE_DIR/WQMBackupSelection.m" "$SOURCE_DIR/WQMBackupStore.m" \
+  "$SOURCE_DIR/WQMFileCatalog.m" "$SOURCE_DIR/WQMFileAudit.m" "$SOURCE_DIR/WQMBackupFileRecovery.m" \
+  "$ROOT/tests/WQMBackupFileRecoveryTests.m" -o "$OUTPUT_DIR/WQMBackupFileRecoveryTests"
+"$OUTPUT_DIR/WQMBackupFileRecoveryTests"
+
 clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
   "$SOURCE_DIR/WQMFileCatalog.m" "$SOURCE_DIR/WQMFileAudit.m" \
   "$ROOT/tests/WQMFileAuditTests.m" -o "$OUTPUT_DIR/WQMFileAuditTests"
@@ -221,13 +227,15 @@ clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation -framework CoreF
   "$SOURCE_DIR/WQMBackupStore.m" "$ROOT/tests/WQMBackupSelectionTests.m" -o "$OUTPUT_DIR/WQMBackupSelectionTests"
 "$OUTPUT_DIR/WQMBackupSelectionTests"
 
-clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation -framework CoreFoundation \
+clang -DDEBUG=1 -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation -framework CoreFoundation -framework Network \
   "$SOURCE_DIR/WQMLanguageManager.m" "$SOURCE_DIR/WQMAppModel.m" \
   "$SOURCE_DIR/WQMBackupSelection.m" "$SOURCE_DIR/WQMBackupService.m" \
   "$SOURCE_DIR/WQMRestoreService.m" "$SOURCE_DIR/WQMBackupStore.m" \
   "$SOURCE_DIR/WQMLoadController.m" "$SOURCE_DIR/WQMPreferences.m" \
   "$SOURCE_DIR/WQMOperationStore.m" "$SOURCE_DIR/WQMStorageService.m" \
-  "$SOURCE_DIR/WQMSharedInbox.m" "$SOURCE_DIR/WQMBackupArchiveService.m" "$ROOT/tests/WQMBackupRestoreTests.m" -o "$OUTPUT_DIR/WQMBackupRestoreTests"
+  "$SOURCE_DIR/WQMSharedInbox.m" -lAppleArchive "$SOURCE_DIR/WQMMigrationArchive.m" \
+  "$SOURCE_DIR/WQMMigrationTransfer.m" "$SOURCE_DIR/WQMWiFiShareSession.m" \
+  "$SOURCE_DIR/WQMBackupArchiveService.m" "$ROOT/tests/WQMBackupRestoreTests.m" -o "$OUTPUT_DIR/WQMBackupRestoreTests"
 "$OUTPUT_DIR/WQMBackupRestoreTests"
 
 clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation -lsqlite3 \
@@ -251,3 +259,21 @@ clang -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation \
   "$SOURCE_DIR/WQMContainerOverview.m" \
   "$ROOT/tests/WQMContainerOverviewTests.m" -o "$OUTPUT_DIR/WQMContainerOverviewTests"
 "$OUTPUT_DIR/WQMContainerOverviewTests"
+
+clang -DDEBUG=1 -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation -framework Network \
+  "$SOURCE_DIR/WQMLanguageManager.m" "$SOURCE_DIR/WQMWiFiShareSession.m" \
+  "$ROOT/tests/WQMWiFiShareTests.m" -o "$OUTPUT_DIR/WQMWiFiShareTests"
+"$OUTPUT_DIR/WQMWiFiShareTests"
+
+clang -DDEBUG=1 -fobjc-arc -fblocks -I"$SOURCE_DIR" -framework Foundation -framework CoreFoundation \
+  -framework Network -framework CoreGraphics -framework CoreImage -framework ImageIO -framework Vision \
+  "$SOURCE_DIR/WQMLanguageManager.m" "$SOURCE_DIR/WQMAppModel.m" \
+  "$SOURCE_DIR/WQMBackupSelection.m" "$SOURCE_DIR/WQMRestoreService.m" \
+  "$SOURCE_DIR/WQMBackupService.m" "$SOURCE_DIR/WQMBackupStore.m" \
+  "$SOURCE_DIR/WQMLoadController.m" "$SOURCE_DIR/WQMPreferences.m" \
+  "$SOURCE_DIR/WQMOperationStore.m" "$SOURCE_DIR/WQMStorageService.m" \
+  "$SOURCE_DIR/WQMSharedInbox.m" -lAppleArchive "$SOURCE_DIR/WQMMigrationArchive.m" \
+  "$SOURCE_DIR/WQMMigrationTransfer.m" "$SOURCE_DIR/WQMMigrationCardReader.m" \
+  "$SOURCE_DIR/WQMBackupArchiveService.m" \
+  "$ROOT/tests/WQMMigrationCardReaderTests.m" -o "$OUTPUT_DIR/WQMMigrationCardReaderTests"
+"$OUTPUT_DIR/WQMMigrationCardReaderTests"

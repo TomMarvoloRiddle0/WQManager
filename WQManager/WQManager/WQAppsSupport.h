@@ -254,6 +254,38 @@ static inline NSString * _Nullable WQAppsSupportTreeSignature(NSString *path, BO
     return hex;
 }
 
+// Unlike enumeratorAtPath:, reports directories that could not be enumerated.
+static inline NSArray<NSString *> * _Nullable WQAppsSupportCompleteTreePaths(
+    NSString *path, NSProgress * _Nullable progress, NSString * _Nullable * _Nullable errorOut)
+{
+    NSURL *root = [NSURL fileURLWithPath:path isDirectory:YES];
+    __block NSError *scanError = nil;
+    NSDirectoryEnumerator<NSURL *> *enumerator = [NSFileManager.defaultManager
+        enumeratorAtURL:root includingPropertiesForKeys:@[] options:0
+        errorHandler:^BOOL(NSURL * _Nonnull url, NSError * _Nonnull error) {
+            scanError = error;
+            return NO;
+        }];
+    NSMutableArray<NSString *> *paths = [NSMutableArray new];
+    for (NSURL *item in enumerator) {
+        if (progress.cancelled) return nil;
+        NSArray<NSString *> *components = item.pathComponents;
+        NSUInteger depth = enumerator.level;
+        if (!depth || depth >= components.count) {
+            if (errorOut) *errorOut = [NSString stringWithFormat:@"Cannot enumerate %@", path.lastPathComponent];
+            return nil;
+        }
+        NSRange relative = NSMakeRange(components.count - depth, depth);
+        [paths addObject:[[components subarrayWithRange:relative] componentsJoinedByString:@"/"]];
+    }
+    if (!enumerator || scanError) {
+        if (errorOut) *errorOut = scanError.localizedDescription ?: [NSString stringWithFormat:@"Cannot enumerate %@", path.lastPathComponent];
+        return nil;
+    }
+    [paths sortUsingSelector:@selector(compare:)];
+    return paths;
+}
+
 // One traversal that produces the identity signature, the shape signature and
 // the total regular-file bytes. Byte-identical to calling
 // WQAppsSupportTreeSignature(path, YES) and WQAppsSupportTreeSignature(path, NO)
@@ -288,10 +320,8 @@ static inline BOOL WQAppsSupportTreeDigests(NSString *path, BOOL * _Nullable exi
     }
     if (exists) *exists = YES;
 
-    NSMutableArray<NSString *> *relativePaths = [NSMutableArray new];
-    for (NSString *relative in [NSFileManager.defaultManager enumeratorAtPath:path])
-        [relativePaths addObject:relative];
-    [relativePaths sortUsingSelector:@selector(compare:)];
+    NSArray<NSString *> *relativePaths = WQAppsSupportCompleteTreePaths(path, nil, errorOut);
+    if (!relativePaths) return NO;
 
     CC_SHA256_CTX identityCtx, shapeCtx;
     CC_SHA256_Init(&identityCtx);
@@ -385,10 +415,11 @@ static inline NSString * _Nullable WQAppsSupportFileFingerprint(NSString *path)
 // fails with an error rather than producing a torn digest.
 // Content digest with an optional pacing hook: `consumeBytes` is called after
 // each chunk is read, before the next read starts.
-static inline NSString * _Nullable WQAppsSupportTreeContentSignaturePaced(NSString *path, BOOL * _Nullable exists,
-                                                               void (^ _Nullable consumeBytes)(unsigned long long bytes),
-                                                               NSString * _Nullable * _Nullable errorOut)
+static inline NSString * _Nullable WQAppsSupportTreeContentSignatureCancellable(
+    NSString *path, BOOL * _Nullable exists, void (^ _Nullable consumeBytes)(unsigned long long bytes),
+    NSProgress * _Nullable progress, NSString * _Nullable * _Nullable errorOut)
 {
+    if (progress.cancelled) return nil;
     struct stat rootStat;
     if (lstat(path.fileSystemRepresentation, &rootStat) != 0) {
         if (errno == ENOENT) {
@@ -409,15 +440,14 @@ static inline NSString * _Nullable WQAppsSupportTreeContentSignaturePaced(NSStri
     }
     if (exists) *exists = YES;
 
-    NSMutableArray<NSString *> *relativePaths = [NSMutableArray new];
-    for (NSString *relative in [NSFileManager.defaultManager enumeratorAtPath:path])
-        [relativePaths addObject:relative];
-    [relativePaths sortUsingSelector:@selector(compare:)];
+    NSArray<NSString *> *relativePaths = WQAppsSupportCompleteTreePaths(path, progress, errorOut);
+    if (!relativePaths) return nil;
 
     CC_SHA256_CTX ctx;
     CC_SHA256_Init(&ctx);
     uint8_t buffer[65536];
     for (NSString *relative in relativePaths) {
+        if (progress.cancelled) return nil;
         NSString *item = [path stringByAppendingPathComponent:relative];
         struct stat itemStat;
         if (lstat(item.fileSystemRepresentation, &itemStat) != 0) {
@@ -445,6 +475,7 @@ static inline NSString * _Nullable WQAppsSupportTreeContentSignaturePaced(NSStri
             BOOL ok = fstat(fd, &after) == 0 && S_ISREG(after.st_mode) &&
                 after.st_dev == itemStat.st_dev && after.st_ino == itemStat.st_ino;
             for (;;) {
+                if (progress.cancelled) { close(fd); return nil; }
                 if (!ok) break;
                 ssize_t n = read(fd, buffer, sizeof(buffer));
                 if (n < 0) {
@@ -485,6 +516,13 @@ static inline NSString * _Nullable WQAppsSupportTreeContentSignaturePaced(NSStri
     NSMutableString *hex = [NSMutableString stringWithCapacity:CC_SHA256_DIGEST_LENGTH * 2];
     for (NSUInteger i = 0; i < CC_SHA256_DIGEST_LENGTH; i++) [hex appendFormat:@"%02x", digest[i]];
     return hex;
+}
+
+static inline NSString * _Nullable WQAppsSupportTreeContentSignaturePaced(
+    NSString *path, BOOL * _Nullable exists, void (^ _Nullable consumeBytes)(unsigned long long bytes),
+    NSString * _Nullable * _Nullable errorOut)
+{
+    return WQAppsSupportTreeContentSignatureCancellable(path, exists, consumeBytes, nil, errorOut);
 }
 
 static inline NSString * _Nullable WQAppsSupportTreeContentSignature(NSString *path, BOOL * _Nullable exists,

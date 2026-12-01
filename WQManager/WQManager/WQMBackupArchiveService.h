@@ -14,6 +14,14 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)importBackupAtURL:(NSURL *)sourceURL
                completion:(void (^)(WQMBackupRecord *_Nullable backup, NSError *_Nullable error))completion;
 
+/// Prepares a disposable packed backup and a digest for its Wi-Fi transfer code.
+- (NSProgress *)prepareMigrationForBackup:(WQMBackupRecord *)backup
+    completion:(void (^)(NSURL *_Nullable file, NSString *_Nullable digest, NSError *_Nullable error))completion;
+
+/// Consumes the extracted directory under an app-owned migration staging folder.
+- (void)importStagedMigrationAtURL:(NSURL *)url
+    completion:(void (^)(WQMBackupRecord *_Nullable backup, NSError *_Nullable error))completion;
+
 - (void)deleteBackup:(WQMBackupRecord *)backup
            completion:(void (^)(BOOL success, NSError *_Nullable error))completion;
 

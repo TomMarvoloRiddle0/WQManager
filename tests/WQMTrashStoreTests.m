@@ -132,6 +132,47 @@ int main(void)
         }
         WQMAssert(sawLegacy, @"legacy session is listed");
 
+        // Simulate an interruption after only one of two planned moves.
+        // A file named manifest.plist must remain data, not become bin metadata.
+        NSString *reserved = WQMWriteFile(level, @"manifest.plist", 512);
+        NSString *pending = WQMWriteFile(level, @"pending.txt", 256);
+        NSArray *planned = @[
+            @{@"Name": @"item-0", @"DisplayName": @"manifest.plist", @"OriginalPath": reserved,
+              @"Bytes": @512, @"Directory": @NO},
+            @{@"Name": @"item-1", @"DisplayName": @"pending.txt", @"OriginalPath": pending,
+              @"Bytes": @256, @"Directory": @NO},
+        ];
+        NSString *prepared = [WQMTrashStore prepareSessionForLevel:@"interrupted" source:level items:planned];
+        WQMAssert(prepared.length > 0, @"prepared the recovery manifest before moving items");
+        WQMAssert([WQMTrashStore sessions].count == 3, @"an empty prepared session is hidden");
+        NSFileManager *manager = NSFileManager.defaultManager;
+        NSString *destination = [prepared stringByAppendingPathComponent:@"item-0"];
+        WQMAssert([manager moveItemAtPath:reserved toPath:destination error:NULL], @"only the first planned move completed");
+        WQMTrashSession *interrupted = nil;
+        for (WQMTrashSession *candidate in [WQMTrashStore sessions]) {
+            if ([candidate.path isEqualToString:prepared]) interrupted = candidate;
+        }
+        WQMAssert(interrupted.items.count == 1, @"only the moved item appears after interruption");
+        WQMTrashItem *recoverable = interrupted.items.firstObject;
+        WQMAssert([recoverable.name isEqualToString:@"manifest.plist"], @"original display name survives");
+        WQMAssert([recoverable.originalPath isEqualToString:reserved], @"original location survives");
+        WQMAssert([manager fileExistsAtPath:pending], @"the item that did not move is still at source");
+        [WQMTrashStore discardEmptySessionAtPath:prepared];
+        WQMAssert([manager fileExistsAtPath:destination], @"empty-session cleanup preserves actual files");
+        WQMAssert([WQMTrashStore restoreItem:recoverable error:NULL], @"the completed move can be restored");
+
+        NSString *blocked = [WQMTrashStore createSessionForLevel:@"blocked"];
+        [manager createDirectoryAtPath:[blocked stringByAppendingPathComponent:@"manifest.plist"]
+           withIntermediateDirectories:NO attributes:nil error:NULL];
+        WQMAssert(![WQMTrashStore recordSession:blocked source:level items:planned],
+                  @"failure to save recovery metadata is reported");
+        NSString *unavailableRoot = WQMWriteFile(scratch, @"not-a-directory", 1);
+        setenv("WQM_TRASH_ROOT", unavailableRoot.UTF8String, 1);
+        WQMAssert([WQMTrashStore prepareSessionForLevel:@"unavailable" source:level items:planned] == nil,
+                  @"preparation returns no session when the bin is unavailable");
+        WQMAssert([manager fileExistsAtPath:pending], @"failed preparation leaves source data alone");
+        setenv("WQM_TRASH_ROOT", [scratch stringByAppendingPathComponent:@"Trash"].UTF8String, 1);
+
         WQMTrashItem *remaining = listed.items.lastObject;
         [WQMTrashStore removeItem:remaining];
         WQMAssert(![[NSFileManager defaultManager] fileExistsAtPath:remaining.path], @"item removed from bin");

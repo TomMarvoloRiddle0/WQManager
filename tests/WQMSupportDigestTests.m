@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import "WQAppsSupport.h"
+#import <unistd.h>
 
 static NSUInteger gFailures = 0;
 
@@ -77,6 +78,19 @@ int main(void)
         WQMAssert(WQAppsSupportTreeDigests(fileA, &exists, NULL, NULL, NULL, &error) == NO,
                   @"a regular file is not a tree");
         WQMAssert(error.length > 0, @"a non-directory root should set an error");
+
+        if (geteuid() != 0) {
+            chmod(sub.fileSystemRepresentation, 0000);
+            error = nil;
+            WQMAssert(WQAppsSupportTreeContentSignature(root, &exists, &error) == nil && error.length,
+                      @"an unreadable descendant prevents a successful content digest");
+            chmod(sub.fileSystemRepresentation, 0755);
+        }
+
+        NSProgress *inspection = [NSProgress discreteProgressWithTotalUnitCount:1];
+        NSString *cancelled = WQAppsSupportTreeContentSignatureCancellable(root, &exists,
+            ^(unsigned long long bytes) { [inspection cancel]; }, inspection, NULL);
+        WQMAssert(cancelled == nil, @"a cancelled scan returns no usable digest");
 
         NSString *fingerprintPath = [root stringByAppendingPathComponent:@"fingerprint.txt"];
         [@"one" writeToFile:fingerprintPath atomically:YES encoding:NSUTF8StringEncoding error:nil];

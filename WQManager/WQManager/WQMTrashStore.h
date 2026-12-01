@@ -46,12 +46,18 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Creates (and returns) a fresh session directory for a deletion from `level`.
 + (nullable NSString *)createSessionForLevel:(nullable NSString *)level;
-/// Writes manifest.plist so the bin can restore items to their original place.
+/// Writes the recovery manifest atomically.
 /// Each entry needs Name, Bytes and Directory keys.
-+ (void)recordSession:(NSString *)sessionPath
++ (BOOL)recordSession:(NSString *)sessionPath
                source:(nullable NSString *)sourcePath
                 items:(NSArray<NSDictionary<NSString *, id> *> *)items;
 
+/// Writes all planned entries before moving anything. Listing the bin includes
+/// only entries whose files actually reached the session.
++ (nullable NSString *)prepareSessionForLevel:(nullable NSString *)level
+                                       source:(nullable NSString *)sourcePath
+                                        items:(NSArray<NSDictionary<NSString *, id> *> *)items;
++ (void)discardEmptySessionAtPath:(NSString *)sessionPath;
 + (BOOL)restoreItem:(WQMTrashItem *)item error:(NSError *_Nullable *_Nullable)error;
 + (void)removeItem:(WQMTrashItem *)item;
 + (void)emptyAll;

@@ -4,6 +4,34 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning once it reaches 1.0.
 
+## [0.6.2] — 2026-12-01
+
+Version 0.6.2, build 8. 新增恢复工作台、Wi‑Fi 分享与换机迁移。
+
+### Added
+
+- 恢复工作台：从「应用」里的某个 App 打开，按时间倒序列出它的备份，先校验
+  备份内容，再列出恢复时会新增、替换、清空的目录。备份页也能直接进入，只是
+  没有目标 App 时看不到与当前数据的差异。
+- Wi‑Fi 分享：在「找回文件」里选中某个文件版本，生成二维码或链接，同一网络
+  下的设备可直接下载；15 分钟失效，离开页面或切到后台立即停止。
+- Wi‑Fi 迁移：备份操作菜单里的「Wi‑Fi 迁移」把整份备份打包成迁移包，新机扫
+  码或粘贴迁移码接收，先核对 SHA-256，再校验清单与内容，最后进入恢复预检。
+- 外部迁移码链接：系统相机扫到的 `wqmanager://receive` 链接会直接进入接收流
+  程；只有通过 `WQMMigrationCode` 校验的链接才会被接受。
+- 从照片识别迁移码：接收页新增入口，可从相册选截图或照片，用 Vision 找出其中
+  的迁移码。识别只看二维码、只认通过 `WQMMigrationCode` 校验的内容；超过
+  40 MB 的照片直接拒绝，超大图先降到 2400 像素再识别，不会一次性解码原图。
+
+### Fixed
+
+- `WQMReleaseVersion` 回到跟随 `MARKETING_VERSION`。build 7 的发布包里它还是
+  `0.5.0`，导致检查更新时把 0.6.1 判成新版本。
+
+### Changed
+
+- 版本号前进到 0.6.2（build 8）。
+
 ## [0.6.1] — 2026-11-29
 
 ### Added

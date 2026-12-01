@@ -132,6 +132,55 @@ static NSData *WQMCatalogDigest(NSString *root, WQMFileEntry *entry, WQMFileCata
 {
     return WQMCatalogDigest(root, entry, cancellation);
 }
++ (BOOL)copyEntry:(WQMFileEntry *)entry root:(NSString *)root toURL:(NSURL *)destination
+    cancellation:(WQMFileCatalogCancellation *)cancellation
+{
+    if (cancellation.cancelled || !destination.isFileURL || !entry.relativePath.length ||
+        [entry.relativePath hasPrefix:@"/"]) return NO;
+    NSArray<NSString *> *components = [entry.relativePath componentsSeparatedByString:@"/"];
+    for (NSString *component in components) {
+        if (!component.length || [component isEqualToString:@"."] || [component isEqualToString:@".."]) return NO;
+    }
+    NSString *sourcePath = [root stringByAppendingPathComponent:entry.relativePath];
+    int parent = WQOpenDirectoryNoLinks(sourcePath.stringByDeletingLastPathComponent);
+    if (parent < 0) return NO;
+    int source = WQOpenRegularAt(parent, sourcePath.lastPathComponent.fileSystemRepresentation, O_RDONLY, 0);
+    close(parent);
+    if (source < 0) return NO;
+    struct stat st;
+    if (fstat(source, &st) != 0 || ![WQMCatalogIdentity(&st) isEqual:entry.identity]) {
+        close(source);
+        return NO;
+    }
+
+    int output = open(destination.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (output < 0) { close(source); return NO; }
+    BOOL ok = YES;
+    unsigned long long copied = 0;
+    uint8_t buffer[64 * 1024];
+    while (!cancellation.cancelled) {
+        ssize_t count = read(source, buffer, sizeof(buffer));
+        if (count < 0 && errno == EINTR) continue;
+        if (count < 0) ok = NO;
+        if (count <= 0) break;
+        if ((unsigned long long)count > entry.bytes - copied) { ok = NO; break; }
+        ssize_t offset = 0;
+        while (offset < count) {
+            ssize_t written = write(output, buffer + offset, (size_t)(count - offset));
+            if (written < 0 && errno == EINTR) continue;
+            if (written <= 0) { ok = NO; break; }
+            offset += written;
+        }
+        if (!ok) break;
+        copied += (unsigned long long)count;
+    }
+    ok = ok && !cancellation.cancelled && copied == entry.bytes &&
+        fstat(source, &st) == 0 && [WQMCatalogIdentity(&st) isEqual:entry.identity];
+    if (close(output) != 0) ok = NO;
+    close(source);
+    if (!ok) (void)unlink(destination.fileSystemRepresentation);
+    return ok;
+}
 + (NSArray<NSDictionary *> *)compareOlder:(WQMFileCatalog *)older newer:(WQMFileCatalog *)newer
                                     exact:(BOOL)exact cancellation:(WQMFileCatalogCancellation *)cancellation
 {

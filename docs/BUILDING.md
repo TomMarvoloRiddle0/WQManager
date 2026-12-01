@@ -2,12 +2,11 @@
 
 ## Requirements
 
-- macOS with Xcode **27.2** or later (iOS 26 SDK).
+- macOS with Xcode **27.2** and its iOS 27.2 SDK for the documented local build.
 - Deployment target: **iOS 26.0**.
 - Simulator for UI work; a physical iOS 26+ device for container access.
-- For device builds: a signing identity and an App Group. App Groups require a
-  paid Apple Developer account; free provisioning cannot enable them and builds
-  expire after 7 days.
+- For Xcode device builds, enabling App Groups requires a signing identity and a
+  team with that capability. See [Apple's iOS capability matrix](https://developer.apple.com/help/account/reference/supported-capabilities-ios).
 
 ## Identifiers used by this repository
 
@@ -18,7 +17,7 @@
 | App Group | `group.mumu.wqmanager` |
 | Scheme | `WQManager` |
 | Deployment target | `26.0` |
-| Marketing version | `0.6.1` (build `7`, release revision `0.6.1`) |
+| Marketing version | `0.6.2` (build `8`, release revision `0.6.2`) |
 
 If you fork the project, change the bundle identifiers, the App Group, and the
 entitlements of **both** targets to your own values. The app and the share
@@ -87,7 +86,7 @@ cannot.
 
 Verify on the device instead of guessing:
 
-- **Applications → Tools → Shared containers** names the App Groups the build
+- **Apps → App tools → Shared Containers** names the App Groups the build
   actually holds, or says `none`.
 - **Settings → Access diagnostics** reports `AppGroupEntitlementCount`,
   `AppGroupIdentifiers` and `UsableAppGroup`.
@@ -96,46 +95,53 @@ To keep the group: register `group.mumu.wqmanager` in the developer account,
 enable it on both bundle identifiers, download a fresh profile, and sign both
 the app and the share extension with it.
 
-#### Who signs, and with what
+## Release IPA
 
-This repository ships unsigned IPAs and signs them with `ldid` for installation.
-There is no certificate, no provisioning profile, and no App ID registration in
-the loop, so the bundle identifier never changes and nothing expires.
+Release IPAs use the name `WQManager-<marketing-version>.ipa`. The
+[0.6.2 release](https://github.com/hseons/WQManager/releases/tag/v0.6.2)
+lists `WQManager-0.6.2.ipa` as the `ldid`-signed artifact, with build `8`, the
+original bundle identifier and a separate SHA-256 file. Unsigned local build
+outputs are intermediate artifacts. For an Xcode device build, use the
+development signing instructions above. Access capabilities shows the App Group
+state of the build that is actually installed.
 
-```bash
-scripts/sign_ldid.sh dist/WQManager-<version>-build<n>-unsigned.ipa [app-group]
+### Who signs, and with what
+
+The shipped IPA is `ldid`-signed: no certificate, no profile, no App ID
+registration, and the bundle identifier stays exactly as built. `ldid` writes a
+signature from the entitlements XML passed with `-S`, and the sandbox hands out
+App Group access based on that string — so the recycle bin, the share inbox and
+the shared-container browser keep using the container the shipping build expects.
+
+```sh
+scripts/sign_ldid.sh dist/WQManager-0.6.2.ipa            # defaults to group.mumu.wqmanager
+scripts/sign_ldid.sh dist/WQManager-0.6.2.ipa group.you.own
+scripts/sign_ldid.sh .work/DerivedDataLdid/Build/Products/Release-iphoneos/WQManager.app
 ```
 
-The script signs each extension first, then the app, writes
-`dist/WQManager-<version>-build<n>-ldid.ipa`, and refuses to finish unless
-`ldid -e` shows `application-groups` in both binaries.
+The script signs the share extension first, then the app, writes
+`dist/WQManager-<marketing-version>.ipa` plus a `.sha256` file, and fails if the
+App Group entitlement is missing afterwards. It overwrites the IPA of the same
+version — hand the release artifact aside before re-signing under a different
+build. `ldid -e <binary>` prints the entitlements it wrote;
+`codesign -v` reporting "code object is not signed at all" is expected for a
+fake-signed binary.
 
-An unsigned package has no entitlements at all (`codesign -d --entitlements :-`
-answers "code object is not signed at all"), so `ldid` must be handed an
-entitlements file with `-S`. Without it the signature is empty, the sandbox
-refuses `/private/var/mobile/Containers/Shared/AppGroup`, and the shared
-container screen shows zero groups. This is the whole difference from projects
-whose published IPA is already signed: a re-signing tool inherits their
-entitlements and this package has none to inherit.
+Build the unsigned payload with:
 
-Fake signing does not validate the App Group against a profile, so the string
-may be any group name. Keep `group.mumu.wqmanager` because the recycle bin and
-the share inbox are compiled against it; a different name makes the bin fall
-back to the app's own sandbox and leaves the inbox empty. To make shared
-containers visible the signature needs the key, and the app then lists every
-container on the device.
-
-## IPA naming
-
-An IPA is named after the marketing version and nothing else:
-
-```text
-WQManager-<marketing>.ipa
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+  xcodebuild -project WQManager/WQManager.xcodeproj -scheme WQManager \
+    -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+    -derivedDataPath .work/DerivedDataLdid \
+    CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+    build
 ```
 
-Example: `WQManager-0.6.1.ipa`. No build number, no `-unsigned`, no `-ldid`, no
-`-dev`, no feature suffix — the file is signed with ldid right after the build,
-so one artefact covers installation and the GitHub release.
+`CURRENT_PROJECT_VERSION` comes from the project file; pass
+`CURRENT_PROJECT_VERSION=n` to override it for a one-off build, and remember that
+`WQMReleaseVersion` in `Info.plist` follows `MARKETING_VERSION`, so a build that
+only bumps the build number still reports the same release revision.
 
 ## Tests
 
@@ -181,6 +187,7 @@ only in `DEBUG` builds.
 | `WQM_UI_TRASH=1` | open Settings and push the Space Lens bin straight away |
 | `WQM_UI_TRASH_EMPTY=1` | empty the bin before pushing it (shows the empty state) |
 | `WQM_UI_APPEARANCE=light` | force the window into light mode (`dark` for dark) |
+| `WQM_UI_WIFI_LOOPBACK=1` | let the Wi-Fi share session and the migration receiver bind `127.0.0.1`, so simulator UI tests can exercise both without a real network |
 
 Icon diagnostics are written to `Documents/icon-diag-<timestamp>.log` inside the
 app container and are visible through the Files app
@@ -245,9 +252,16 @@ xcodebuild -project tests/UI/WQMUITests.xcodeproj -scheme WQMUITests \
 ```
 
 The suite covers plist navigation, SQLite paging/export, file search, direct
-access diagnostics, large-image preview and truncated-text layout. Screenshots
-are attached to the `.xcresult` bundle. Use `DEVELOPER_DIR` if Command Line Tools
-are selected globally.
+access diagnostics, large-image preview, truncated-text layout, the restore
+workbench, Wi-Fi sharing and the migration receiver. Screenshots are attached to
+the `.xcresult` bundle. Use `DEVELOPER_DIR` if Command Line Tools are selected
+globally.
+
+The Wi-Fi tests bind `127.0.0.1` through `WQM_UI_WIFI_LOOPBACK=1` and need no
+network. The migration receiver reads its transfer code from
+`WQM_UI_MIGRATION_CODE`; without it the test asserts the invalid-code alert
+instead. Both variables are Debug-only and read from the launched process
+environment, so `xcrun simctl launch` needs the `SIMCTL_CHILD_` prefix.
 
 Hosted macOS runners use Xcode 26+ and an isolated conventional project generated
 from `project.xcproj` settings. `tests/prepare_ci_project.rb` needs the pinned

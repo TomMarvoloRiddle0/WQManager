@@ -388,6 +388,246 @@
     [app terminate];
 }
 
+- (void)testRecentGrowthOpensDirectorySnapshots
+{
+    XCUIApplication *app = [self launchFeature:@"" language:@"zh-Hans"
+        environment:@{@"WQM_UI_GROWTH_HISTORY": @"1"}];
+    XCUIElement *growth = app.buttons[@"apps.recent-growth"];
+    XCTAssertTrue([growth waitForExistenceWithTimeout:15]);
+    XCTAssertTrue([growth.label isEqualToString:@"最近变大"]);
+    XCTAssertTrue([growth.value containsString:@"微信"]);
+    XCTAssertTrue([growth.value containsString:@"+"]);
+    [self attachScreenshot:app name:@"recent-growth-home-zh"];
+    [growth tap];
+    XCTAssertTrue([app.tables[@"directory.snapshot.table"] waitForExistenceWithTimeout:10]);
+    XCTAssertTrue([app.cells[@"directory.snapshot.capture.row"] exists]);
+    [app terminate];
+}
+
+- (void)testRecentGrowthWithoutComparisonOpensStorageHistory
+{
+    XCUIApplication *app = [self launchFeature:@"" language:@"en"];
+    XCUIElement *growth = app.buttons[@"apps.recent-growth"];
+    XCTAssertTrue([growth waitForExistenceWithTimeout:15]);
+    XCTAssertEqualObjects(growth.value, @"Waiting for two comparable scans");
+    [self attachScreenshot:app name:@"recent-growth-empty-en"];
+    [growth tap];
+    XCTAssertTrue([app.tables[@"storage.changes.table"] waitForExistenceWithTimeout:10]);
+    [app terminate];
+}
+
+- (void)testBackupFileRecoveryFindsVersionsAndOpensPreview
+{
+    XCUIApplication *app = [self launchFeature:@"" language:@"zh-Hans"
+        environment:@{@"WQM_UI_FIXTURES_TAB": @"1"}];
+    XCUIElement *find = app.buttons[@"backups.find-files"];
+    XCTAssertTrue([find waitForExistenceWithTimeout:15]);
+    [find tap];
+    XCUIElement *file = app.cells[@"backup.recovery.file.0"];
+    XCTAssertTrue([file waitForExistenceWithTimeout:15]);
+    [self attachScreenshot:app name:@"backup-find-files"];
+    XCTAssertTrue([file.staticTexts[@"note.txt"] exists]);
+    [file tap];
+    XCUIElement *newest = app.cells[@"backup.recovery.version.0"];
+    XCTAssertTrue([newest waitForExistenceWithTimeout:10]);
+    XCTAssertTrue([app.cells[@"backup.recovery.version.1"] exists]);
+    [self attachScreenshot:app name:@"backup-file-versions"];
+    [newest tap];
+    XCTAssertTrue([app.buttons[@"存到文件"] waitForExistenceWithTimeout:10]);
+    [app.buttons[@"预览"] tap];
+    XCTAssertTrue([app.navigationBars[@"note.txt"] waitForExistenceWithTimeout:15]);
+    XCUIElement *save = app.buttons[@"backup.recovery.save-preview"];
+    XCTAssertTrue([save waitForExistenceWithTimeout:10]);
+    [save tap];
+    NSPredicate *saveLabel = [NSPredicate predicateWithFormat:@"label IN %@", @[@"Save", @"存储", @"保存"]];
+    XCUIElement *destination = [app.buttons matchingPredicate:saveLabel].firstMatch;
+    XCTAssertTrue([destination waitForExistenceWithTimeout:15], @"the system Files destination picker opens");
+    [app terminate];
+}
+
+- (void)testWiFiShareFromBackupFileAndStop
+{
+    XCUIApplication *app = [self launchFeature:@"" language:@"zh-Hans"
+        environment:@{@"WQM_UI_FIXTURES_TAB": @"1", @"WQM_UI_WIFI_LOOPBACK": @"1"}];
+    XCUIElement *find = app.buttons[@"backups.find-files"];
+    XCTAssertTrue([find waitForExistenceWithTimeout:15]);
+    [find tap];
+    XCUIElement *file = app.cells[@"backup.recovery.file.0"];
+    XCTAssertTrue([file waitForExistenceWithTimeout:15]);
+    [file tap];
+    XCUIElement *version = app.cells[@"backup.recovery.version.0"];
+    XCTAssertTrue([version waitForExistenceWithTimeout:10]);
+    [version tap];
+    XCUIElement *share = app.buttons[@"Wi‑Fi 分享"];
+    XCTAssertTrue([share waitForExistenceWithTimeout:10]);
+    [share tap];
+    XCUIElement *table = app.tables[@"wifi.share"];
+    XCTAssertTrue([table waitForExistenceWithTimeout:15]);
+    XCUIElement *copy = [table descendantsMatchingType:XCUIElementTypeAny][@"wifi.share.copy"];
+    XCTAssertTrue([copy waitForExistenceWithTimeout:10]);
+    [self attachScreenshot:app name:@"wifi-share-qr"];
+    [copy tap];
+    XCTAssertTrue([app.staticTexts[@"链接已复制"] exists]);
+    [[table descendantsMatchingType:XCUIElementTypeAny][@"wifi.share.stop"] tap];
+    XCTAssertTrue([app.staticTexts[@"分享已停止。"] waitForExistenceWithTimeout:10]);
+    XCTAssertFalse(copy.exists);
+
+    [app.navigationBars[@"Wi‑Fi 分享"].buttons.firstMatch tap];
+    [version tap];
+    [share tap];
+    XCTAssertTrue([copy waitForExistenceWithTimeout:10]);
+    [XCUIDevice.sharedDevice pressButton:XCUIDeviceButtonHome];
+    [app activate];
+    XCTAssertTrue([app.staticTexts[@"分享已停止。"] waitForExistenceWithTimeout:10]);
+    XCTAssertFalse(copy.exists);
+    [app terminate];
+}
+
+- (void)testWiFiMigrationSenderPreparesCode
+{
+    NSString *appearance = NSProcessInfo.processInfo.environment[@"WQM_UI_MIGRATION_APPEARANCE"] ?: @"light";
+    XCUIApplication *app = [self launchFeature:@"" language:@"zh-Hans"
+        environment:@{@"WQM_UI_FIXTURES_TAB": @"1", @"WQM_UI_RESEED_BACKUPS": @"1", @"WQM_UI_WIFI_LOOPBACK": @"1",
+                      @"WQM_UI_APPEARANCE": appearance}];
+    XCUIElement *backup = app.tables[@"backups.table"].cells.firstMatch;
+    XCTAssertTrue([backup waitForExistenceWithTimeout:15]);
+    [backup tap];
+    XCUIElement *transfer = app.buttons[@"Wi‑Fi 迁移"];
+    XCTAssertTrue([transfer waitForExistenceWithTimeout:10]);
+    [transfer tap];
+    XCUIElement *copy = app.cells[@"wifi.share.copy"];
+    XCTAssertTrue([copy waitForExistenceWithTimeout:15]);
+    XCTAssertTrue([app.staticTexts[@"复制迁移码"] exists]);
+    XCTAssertTrue([app.staticTexts[@"在新设备上打开「备份 → 导入备份 → 接收备份」，扫描此码。"] exists]);
+    XCTAssertFalse([copy.staticTexts[@"127.0.0.1"] exists]);
+    XCTAssertTrue([app.navigationBars[@"Wi‑Fi 迁移"] waitForExistenceWithTimeout:10]);
+    [self attachScreenshot:app name:@"migration-send"];
+    [app.cells[@"wifi.share.stop"] tap];
+    XCTAssertTrue([app.staticTexts[@"分享已停止。"] waitForExistenceWithTimeout:10]);
+    [app.navigationBars[@"Wi‑Fi 迁移"].buttons[@"完成"] tap];
+    XCTAssertTrue([app.tables[@"backups.table"] waitForExistenceWithTimeout:10]);
+    [app terminate];
+}
+
+- (void)testWiFiMigrationReceiveCode
+{
+    NSString *appearance = NSProcessInfo.processInfo.environment[@"WQM_UI_MIGRATION_APPEARANCE"] ?: @"light";
+    XCUIApplication *app = [self launchFeature:@"" language:@"zh-Hans"
+        environment:@{@"WQM_UI_FIXTURES_TAB": @"1", @"WQM_UI_WIFI_LOOPBACK": @"1", @"WQM_UI_APPEARANCE": appearance}];
+    XCUIElement *menu = app.buttons[@"backups.import-menu"];
+    XCTAssertTrue([menu waitForExistenceWithTimeout:15]);
+    [menu tap];
+    XCUIElement *receive = app.buttons[@"接收备份"];
+    XCTAssertTrue([receive waitForExistenceWithTimeout:10]);
+    [receive tap];
+    XCUIElement *enter = app.cells[@"migration.enter"];
+    XCTAssertTrue([enter waitForExistenceWithTimeout:10]);
+    XCTAssertTrue(app.cells[@"migration.scan"].exists);
+    XCTAssertTrue(app.cells[@"migration.photo"].exists);
+    XCTAssertTrue([app.staticTexts[@"从照片识别迁移码"] exists]);
+    XCTAssertTrue([app.staticTexts[@"选择截图或照片，自动找出其中的迁移码。"] exists]);
+    XCTAssertTrue([app.navigationBars[@"接收备份"] waitForExistenceWithTimeout:10]);
+    [self attachScreenshot:app name:@"migration-receive"];
+    [enter tap];
+    XCUIElement *field = app.alerts.textFields.firstMatch;
+    XCTAssertTrue([field waitForExistenceWithTimeout:10]);
+    NSString *code = NSProcessInfo.processInfo.environment[@"WQM_UI_MIGRATION_CODE"];
+    [field typeText:code.length ? code : @"invalid"];
+    [app.alerts.buttons[@"继续"] tap];
+    if (code.length) {
+        XCUIElement *start = app.alerts.buttons[@"开始接收"];
+        XCTAssertTrue([start waitForExistenceWithTimeout:10]);
+        [start tap];
+        XCUIElement *verified = app.staticTexts[@"备份内容校验通过"];
+        XCTAssertTrue([verified waitForExistenceWithTimeout:20], @"%@", app.debugDescription);
+        XCTAssertTrue([app.cells[@"restore.inspection.continue"] exists]);
+        XCTAssertTrue([app.staticTexts[@"清空当前内容 · 备份中无此目录"] exists]);
+        [self attachScreenshot:app name:@"migration-import-preview"];
+    } else {
+        XCUIElement *error = app.alerts.staticTexts[@"迁移码无效。请从旧设备重新扫描或复制。"];
+        XCTAssertTrue([error waitForExistenceWithTimeout:10]);
+    }
+    [app terminate];
+}
+
+- (void)testRestoreWorkbenchOpensTimelineAndVerifiesSource
+{
+    XCUIApplication *app = [self launchFeature:@"" language:@"en"
+        environment:@{@"WQM_UI_FIXTURES_TAB": @"1", @"WQM_UI_RESEED_BACKUPS": @"1"}];
+    XCUIElement *backups = app.tables[@"backups.table"];
+    XCTAssertTrue([backups waitForExistenceWithTimeout:15]);
+    XCUIElement *backup = backups.cells.firstMatch;
+    XCTAssertTrue([backup waitForExistenceWithTimeout:15]);
+    [backup tap];
+    XCUIElement *entry = app.buttons[@"Restore Center"];
+    XCTAssertTrue([entry waitForExistenceWithTimeout:10]);
+    [entry tap];
+    XCUIElement *version = app.cells[@"restore.version.0"];
+    XCTAssertTrue([version waitForExistenceWithTimeout:10]);
+    [self attachScreenshot:app name:@"restore-center"];
+    [version tap];
+    XCTAssertTrue([app.staticTexts[@"Backup contents verified"] waitForExistenceWithTimeout:10]);
+    XCTAssertFalse(app.cells[@"restore.inspection.continue"].exists);
+    [self attachScreenshot:app name:@"restore-integrity"];
+    [app terminate];
+}
+
+- (void)testRestoreWorkbenchShowsImpactBeforeBothConfirmations
+{
+    XCUIApplication *app = [self launchFeature:@"" language:@"zh-Hans"
+        environment:@{@"WQM_UI_ACTION_PANEL": @"1", @"WQM_UI_RESEED_BACKUPS": @"1"}];
+    XCUIElement *entry = app.buttons[@"app.action.restore"];
+    XCTAssertTrue([entry waitForExistenceWithTimeout:15]);
+    [entry tap];
+    XCUIElement *version = app.cells[@"restore.version.0"];
+    XCTAssertTrue([version waitForExistenceWithTimeout:10]);
+    [version tap];
+    XCUIElement *advance = app.cells[@"restore.inspection.continue"];
+    XCTAssertTrue([advance waitForExistenceWithTimeout:10], @"%@", app.tables[@"restore.inspection"].debugDescription);
+    XCTAssertTrue([app.staticTexts[@"清空当前内容 · 备份中无此目录"] exists]);
+    [self attachScreenshot:app name:@"restore-impact"];
+    [advance tap];
+    XCUIElement *firstConfirm = app.alerts.buttons[@"我已了解，继续"];
+    XCTAssertTrue([firstConfirm waitForExistenceWithTimeout:10]);
+    NSPredicate *clearedScope = [NSPredicate predicateWithFormat:@"label CONTAINS %@", @"现有内容会被清空：Library"];
+    XCTAssertTrue([app.alerts.staticTexts matchingPredicate:clearedScope].firstMatch.exists);
+    [firstConfirm tap];
+    XCTAssertTrue([app.alerts.textFields.firstMatch waitForExistenceWithTimeout:10]);
+    [app.alerts.buttons[@"取消"] tap];
+    XCTAssertTrue(advance.exists);
+    [app terminate];
+}
+
+- (void)testBackupFileRecoverySearchAndFilter
+{
+    XCUIApplication *app = [self launchFeature:@"" language:@"en"
+        environment:@{@"WQM_UI_FIXTURES_TAB": @"1"}];
+    XCUIElement *find = app.buttons[@"backups.find-files"];
+    XCTAssertTrue([find waitForExistenceWithTimeout:15]);
+    [find tap];
+    XCUIElement *file = app.cells[@"backup.recovery.file.0"];
+    XCTAssertTrue([file waitForExistenceWithTimeout:15]);
+    [self attachScreenshot:app name:@"backup-find-files-dark"];
+    XCUIElement *search = app.searchFields[@"backup.recovery.search"];
+    if (!search.exists) search = app.textFields[@"backup.recovery.search"];
+    if (!search.exists) search = app.searchFields.firstMatch;
+    XCTAssertTrue([search waitForExistenceWithTimeout:10]);
+    [search tap];
+    [search typeText:@"com.tencent.xin\n"];
+    XCTAssertTrue([app.cells[@"backup.recovery.file.1"] waitForNonExistenceWithTimeout:10]);
+    XCTAssertTrue([file.staticTexts[@"note.txt"] exists]);
+    NSPredicate *closeSearch = [NSPredicate predicateWithFormat:@"label IN %@", @[@"Cancel", @"Close", @"取消", @"关闭"]];
+    XCUIElement *cancel = [app.buttons matchingPredicate:closeSearch].firstMatch;
+    if (cancel.exists) [cancel tap];
+    XCUIElement *filter = app.buttons[@"backup.recovery.filter"];
+    XCTAssertTrue([filter waitForExistenceWithTimeout:10]);
+    [filter tap];
+    [app.buttons[@"Images"] tap];
+    XCTAssertTrue([app.staticTexts[@"No matching files"] waitForExistenceWithTimeout:10]);
+    [self attachScreenshot:app name:@"backup-find-files-empty-dark"];
+    [app terminate];
+}
+
 - (void)testContainersEntryFromToolsMenu
 {
     XCUIApplication *app = [[XCUIApplication alloc] initWithBundleIdentifier:@"mumu.pduola.WQManager"];

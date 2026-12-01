@@ -21,13 +21,22 @@ project, so timelines are best-effort.
 
 In scope:
 
-- ways to escape the intended path allow-list (`Library/Caches`, `tmp`);
-- symlink or TOCTOU tricks that redirect deletion outside the selected
-  container;
+- ways to escape the intended path allow-list (`Library/Caches`, `tmp`), or to
+  move or delete anything outside the container the user selected;
+- symlink or TOCTOU tricks that redirect a delete or a move to the recycle bin
+  outside the selected container;
 - restore path traversal, manifest forgery, or hash-verification bypass;
 - sandbox-token misuse or reaching data the user did not select;
 - unintended network requests or data exfiltration;
-- backup imports that can execute code or write outside the store.
+- backup imports that can execute code or write outside the store;
+- in the 0.6.2 network features: reaching the Wi-Fi share listener with a path
+  other than the session's own, making it serve a file that is not the staged
+  one, keeping it alive past 15 minutes, or making the migration receiver
+  download from a public address, follow a redirect, unpack more than it was
+  promised, or skip the SHA-256 check. Transfers are intentionally unencrypted
+  on the local network; "an attacker on the same Wi-Fi can read the bytes" is a
+  documented property, not a vulnerability, unless the app leaks more than the
+  file the user chose to share.
 
 Out of scope:
 

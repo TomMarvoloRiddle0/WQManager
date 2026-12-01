@@ -5,23 +5,32 @@ keep an independent backup before you start.
 
 ## Scope
 
-Cleanup only removes `Library/Caches` and `tmp` inside the selected app's data
-container. Everything else is out of scope: `Documents`, databases,
-preferences, downloads, shared App Group containers, system directories,
-SpringBoard caches, and the Keychain.
+The Cleaner tab removes only `Library/Caches` and `tmp` inside selected app data
+containers. Space Lens and Shared Containers offer separate actions to move
+selected items to the WQManager recycle bin. Moving items out of an App Group
+makes them unavailable to every app that shares that group. Extension containers
+are read-only. System directories, SpringBoard caches and the Keychain are
+outside the scope of these operations.
+
+## Wi-Fi sharing and transfer
+
+Wi-Fi Share and Wi-Fi Transfer stay on the local network. While a session is
+open, the app listens on the Wi-Fi interface and anyone who has the link can
+download the item you chose, so start one only on a network you trust, and stop
+it when you are done. Sessions end by themselves after 15 minutes, or as soon as
+you leave the screen, background the app, or the Wi-Fi connection changes. The
+transfer is not encrypted.
 
 ## Destructive operations
 
-Cleanup, deleting backups, and restore all change data. Before each run the app
-shows the target, size, and consequences and asks for confirmation. Cleanup can
-also require a typed confirmation.
+Cleanup, moving files, deleting backups and restore all change data. Review the
+selected items and the confirmation before proceeding. The shared-container
+browser also requires typed confirmation for folders and batches.
 
 ## Checks
 
-Before touching anything, the app verifies that the path is inside the selected
-app's container, that it is one of the allowed directories, that the sandbox
-token is valid, that the Bundle ID and inode still match, and that there are no
-symbolic links in the path.
+The Cleaner tab checks the allowed directories, container identity, and path
+before removing cache or temporary files.
 
 Restore also validates the backup manifest, takes a safety backup first, and
 rolls back on failure.

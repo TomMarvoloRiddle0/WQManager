@@ -4,13 +4,14 @@
 
 ### Does WQManager require a jailbreak?
 
-No. It relies on the container-query + sandbox-extension technique published by
-WQFiles and `worse_query`. That also means it can only reach data containers —
-not system data, SpringBoard caches, daemons or the Keychain.
+No. The app's tools cover accessible app data, App Groups and extension
+containers. Access varies with the OS and installed signature. System data,
+SpringBoard caches, daemons and the Keychain are outside the app's scope.
 
 ### Which iOS versions are supported?
 
-iOS 26.0 and later. The app is built with Xcode 27.2 / iOS 26 SDK.
+iOS 26.0 is the deployment target. Container access depends on the OS build and
+installed signature. The documented local build uses Xcode 27.2.
 
 ### Does it work on iPad?
 
@@ -19,9 +20,15 @@ tested on iPhone. Container access is the same.
 
 ### Is my data uploaded anywhere?
 
-No. Everything is local. The only network request is Apple's public iTunes
-Lookup for App Store artwork, and only for apps that need an icon. You can
-disable it by launching with `WQM_ICON_REMOTE=0` in a debug build.
+Backups, files and reports stay on the device until you export or share them.
+Icon lookup sends the bundle ID to Apple's public iTunes Lookup. Manual update
+checks contact GitHub. In a Debug build, launch with `WQM_ICON_REMOTE=0` to
+disable the icon lookup.
+
+Wi-Fi Share and Wi-Fi Transfer never leave the local network: the app listens on
+the Wi-Fi interface for the length of one session and the receiving device
+downloads directly from it. Nothing is uploaded to a server, and both features
+stop on their own when the session ends.
 
 ## Icons
 
@@ -53,8 +60,54 @@ Copying data into a different app is not supported.
 
 ### Can I move a backup to another device?
 
-Yes — export the `.wqbackup` package, transfer it, and import it on the other
-device. The target app and bundle ID must match.
+Yes, two ways:
+
+- **Wi-Fi 迁移 / Wi-Fi Transfer** — open a backup's action menu and choose it.
+  The sender shows a QR code and a transfer code; on the new device open
+  Backups → 接收备份, scan the code, read it from a photo, or paste it, and the
+  app downloads, verifies the SHA-256 digest, checks the manifest and contents,
+  and then shows the restore preview. Both devices must be on the same Wi-Fi
+  network and the transfer is not encrypted, so use a network you trust. A
+  transfer stops as soon as either device leaves the screen, backgrounds the
+  app, or 15 minutes pass.
+- **Export a `.wqbackup` file** — save it through Files, move it by any means,
+  and import it on the other device.
+
+Either way the target app and bundle ID must match.
+
+### The camera cannot scan the code. What else works?
+
+Tap **从照片识别迁移码 / Read Code from Photo** in the receiver and pick a
+screenshot or a photo of the sender's QR code. The app reads QR codes only, from
+the first frame that carries one, and accepts nothing that fails
+`WQMMigrationCode` validation. Photos over 40 MB are refused; very large images
+are downscaled before decoding. Copying and pasting the code into **粘贴迁移码**
+always works as the last resort.
+
+### Why does Wi-Fi Transfer say my network address is not suitable?
+
+The transfer code only accepts private address space: `10.x`, `172.16–31.x`,
+`192.168.x` or `169.254.x` over IPv4, and `fc00::/7` over IPv6. A network that
+hands the device a global unicast IPv6 address only is refused, because the app
+cannot tell it apart from a public address. Use the export/import path there.
+
+### What does Restore Center add over just restoring?
+
+It shows the evidence first. From Apps → an app you get that app's backups
+newest first; opening one verifies the package and lists, per directory, whether
+restoring would add it, replace its contents, or clear it because the backup
+does not carry that directory. The continue button stays disabled while the
+package fails verification or any directory cannot be compared. It does not skip
+the typed-name confirmation or the automatic safety backup — it narrows what you
+are agreeing to.
+
+### Can I share a single file to another device without sending a whole backup?
+
+Yes. Backups → 找回文件 (Find Files), pick a file version, then Wi-Fi 分享. The
+other device scans the QR code or opens the link and downloads that one file.
+The session ends after 15 minutes, or as soon as you leave the screen or
+background the app. The transfer is plain HTTP on the local network — do not use
+it on a network you do not trust.
 
 ### Is the backup encrypted?
 
@@ -72,9 +125,10 @@ back or recovered.
 
 ### Which directories are cleaned?
 
-Only `Library/Caches` and `tmp` of the selected app. Each can be selected
-separately. System data, App Groups, Safari data, crash reports and the Keychain
-are out of scope.
+The Cleaner tab handles `Library/Caches` and `tmp` in selected app data
+containers. Each directory can be selected separately. The separate Shared
+Containers browser offers to move selected items in readable App Groups to
+the recycle bin, with a confirmation describing the impact on shared apps.
 
 ### Why is the cleaned size smaller than what iOS Settings shows?
 
@@ -115,7 +169,10 @@ problem, usually fixed by clearing DerivedData.
 
 ### How do I regenerate the docs screenshots?
 
-Run a debug build with `WQM_UI_FIXTURES=1` and the relevant
-`WQM_UI_FIXTURES_TAB`, then use `xcrun simctl io <udid> screenshot`. The list
-will carry the "UI test data" label; that is expected for fixture runs. Device
-screenshots should be used when the label must not appear.
+Run a Debug build on an iPhone simulator with `WQM_UI_FIXTURES=1`,
+`WQM_UI_APPEARANCE=light` and `WQM_ICON_REMOTE=0`. Set `WQM_UI_FIXTURES_TAB` to
+`0` for Apps, `2` for Cleaner, `3` for History or `4` for Settings. To show the
+version footer, also set `WQM_UI_SETTINGS_SCROLL=1` on the Settings launch.
+When launching through `simctl`, prefix those environment variables with
+`SIMCTL_CHILD_`. Capture the screen with `xcrun simctl io <udid> screenshot
+<output.png>`. The UI test data label is expected on sample lists.

@@ -509,41 +509,43 @@
 - (void)performMoveToTrash:(NSArray<NSDictionary<NSString *, id> *> *)rows operation:(NSString *)operation
 {
     NSString *level = self.path;
-    NSString *session = [WQMTrashStore createSessionForLevel:self.title];
+    NSMutableArray<NSDictionary *> *planned = [NSMutableArray new];
+    for (NSDictionary *row in rows) {
+        NSString *name = row[@"name"];
+        if (!name.length) continue;
+        [planned addObject:@{
+            @"Name": [NSString stringWithFormat:@"item-%lu", (unsigned long)planned.count],
+            @"DisplayName": name,
+            @"OriginalPath": [level stringByAppendingPathComponent:name],
+            @"Bytes": row[@"bytes"] ?: @0,
+            @"Directory": row[@"dir"] ?: @NO,
+        }];
+    }
+    NSString *session = [WQMTrashStore prepareSessionForLevel:self.title source:level items:planned];
     if (!session.length) {
         [self presentMessage:WQML(@"BROWSER_TRASH_FAILED_TITLE", @"没有移动")
-                        body:WQML(@"BROWSER_TRASH_FAILED_MESSAGE", @"回收站目录无法创建，文件没有改动。")];
+                        body:WQML(@"TRASH_PREPARE_FAILED", @"无法保存还原信息，项目未移动。请检查可用空间。")];
         return;
     }
     WQMOperationRecord *record = [WQMOperationStore beginOperation:WQMOperationKindDeleteFiles
                                                           appName:self.title
-                                                 bundleIdentifier:nil];
+                                                 bundleIdentifier:@""];
     record.scope = self.title;
     record.safetyBackupPath = session;
     [WQMOperationStore updateRecord:record];
 
     unsigned long long freed = 0;
     NSUInteger moved = 0;
-    NSMutableArray<NSDictionary<NSString *, id> *> *manifest = [NSMutableArray array];
-    NSMutableSet<NSString *> *names = [NSMutableSet new];
-    for (NSDictionary<NSString *, id> *row in rows) {
-        NSString *name = row[@"name"];
-        if (!name.length) continue;
-        NSString *source = [level stringByAppendingPathComponent:name];
-        NSString *target = [session stringByAppendingPathComponent:name];
-        if ([NSFileManager.defaultManager moveItemAtPath:source toPath:target error:NULL]) {
-            freed += [row[@"bytes"] unsignedLongLongValue];
+    for (NSDictionary *entry in planned) {
+        NSString *target = [session stringByAppendingPathComponent:entry[@"Name"]];
+        if ([NSFileManager.defaultManager moveItemAtPath:entry[@"OriginalPath"] toPath:target error:NULL]) {
+            freed += [entry[@"Bytes"] unsignedLongLongValue];
             moved += 1;
-            [names addObject:name];
-            [manifest addObject:@{
-                @"Name": name,
-                @"Bytes": row[@"bytes"] ?: @0,
-                @"Directory": row[@"dir"] ?: @NO,
-            }];
         }
     }
-    if (manifest.count) {
-        [WQMTrashStore recordSession:session source:level items:manifest];
+    if (!moved) {
+        [WQMTrashStore discardEmptySessionAtPath:session];
+        record.safetyBackupPath = @"";
     }
     record.bytes = freed;
     record.finishedAt = NSDate.date;

@@ -304,7 +304,8 @@ static dispatch_queue_t WQMScanQueue(void)
                 resetFixtureHistory = YES;
                 [WQMScanHistory resetHistory];
             }
-            if (NSProcessInfo.processInfo.environment[@"WQM_UI_FEATURE"].length &&
+            if ((NSProcessInfo.processInfo.environment[@"WQM_UI_FEATURE"].length ||
+                 [NSProcessInfo.processInfo.environment[@"WQM_UI_GROWTH_HISTORY"] boolValue]) &&
                 [WQMScanHistory samplesForApp:apps.firstObject].count == 0) {
                 WQMAppModel *first = apps.firstObject;
                 unsigned long long original = first.dataSize;

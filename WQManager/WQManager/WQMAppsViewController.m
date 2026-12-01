@@ -13,6 +13,7 @@
 #import "WQMAccessViewController.h"
 #import "WQMFilePreviewViewController.h"
 #import "WQMAppCache.h"
+#import "WQMScanHistory.h"
 #import "WQMAppIconService.h"
 #import "WQMAppActionsViewController.h"
 #import "WQMSpaceLensViewController.h"
@@ -20,6 +21,7 @@
 #import "WQMBackupStore.h"
 #import "WQMLanguageManager.h"
 #import "WQMRestoreService.h"
+#import "WQMRestoreWorkbenchViewController.h"
 #import "WQMLoadController.h"
 #import "WQMLongOperationBanner.h"
 #import "WQMAlertPresenter.h"
@@ -134,7 +136,9 @@ static WQMAppSizeFilter WQMAppSizeFilterForModel(WQMAppModel *app)
 @property (nonatomic, strong) UILabel *countLabel;
 @property (nonatomic, strong) UILabel *statusLabel;
 @property (nonatomic, strong) UISearchBar *searchBar;
+@property (nonatomic, strong) UIButton *growthButton;
 
+- (void)setGrowthApp:(nullable WQMAppModel *)app change:(long long)change comparable:(BOOL)comparable;
 - (void)setApps:(NSArray<WQMAppModel *> *)apps
          status:(NSString *)status
        scanning:(BOOL)scanning
@@ -144,6 +148,7 @@ static WQMAppSizeFilter WQMAppSizeFilterForModel(WQMAppModel *app)
 
 @implementation WQMAppsSummaryView {
     WQMSoftSurfaceView *_card;
+    UIStackView *_growthRow;
     BOOL _playedEntrance;
 }
 
@@ -193,7 +198,35 @@ static WQMAppSizeFilter WQMAppSizeFilterForModel(WQMAppModel *app)
         top.alignment = UIStackViewAlignmentCenter;
         top.spacing = 12;
 
-        UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[top, _totalLabel, rule, _statusLabel]];
+        UIView *growthRule = [UIView new];
+        growthRule.backgroundColor = WQMTheme.separatorColor;
+
+        UIButtonConfiguration *growth = [UIButtonConfiguration plainButtonConfiguration];
+        growth.image = [UIImage systemImageNamed:@"chart.line.uptrend.xyaxis"];
+        growth.imagePadding = 11;
+        growth.titlePadding = 3;
+        growth.titleAlignment = UIButtonConfigurationTitleAlignmentLeading;
+        growth.contentInsets = NSDirectionalEdgeInsetsMake(5, 1, 3, 22);
+        growth.preferredSymbolConfigurationForImage =
+            [UIImageSymbolConfiguration configurationWithTextStyle:UIFontTextStyleSubheadline];
+        growth.baseForegroundColor = WQMTheme.highlightColor;
+        _growthButton = [UIButton buttonWithConfiguration:growth primaryAction:nil];
+        _growthButton.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
+        _growthButton.accessibilityIdentifier = @"apps.recent-growth";
+
+        UIImageView *chevron = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.forward"
+            withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:10 weight:UIImageSymbolWeightSemibold]]];
+        chevron.tintColor = WQMTheme.textSecondaryColor;
+        chevron.translatesAutoresizingMaskIntoConstraints = NO;
+        chevron.isAccessibilityElement = NO;
+        [_growthButton addSubview:chevron];
+
+        _growthRow = [[UIStackView alloc] initWithArrangedSubviews:@[growthRule, _growthButton]];
+        _growthRow.axis = UILayoutConstraintAxisVertical;
+        _growthRow.spacing = 5;
+        _growthRow.hidden = YES;
+
+        UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[top, _totalLabel, rule, _statusLabel, _growthRow]];
         stack.axis = UILayoutConstraintAxisVertical;
         stack.alignment = UIStackViewAlignmentFill;
         stack.spacing = 9;
@@ -209,10 +242,16 @@ static WQMAppSizeFilter WQMAppSizeFilterForModel(WQMAppModel *app)
 
         NSLayoutConstraint *headerFill = [outer.widthAnchor constraintEqualToAnchor:self.widthAnchor constant:-24];
         headerFill.priority = 999;
+        NSLayoutConstraint *growthHeight = [_growthButton.heightAnchor constraintGreaterThanOrEqualToConstant:44];
+        growthHeight.priority = 999;
         [NSLayoutConstraint activateConstraints:@[
             [_searchBar.heightAnchor constraintGreaterThanOrEqualToConstant:48],
             [_statusLabel.heightAnchor constraintGreaterThanOrEqualToConstant:34],
             [rule.heightAnchor constraintEqualToConstant:1],
+            [growthRule.heightAnchor constraintEqualToConstant:1],
+            growthHeight,
+            [chevron.trailingAnchor constraintEqualToAnchor:_growthButton.trailingAnchor constant:-2],
+            [chevron.centerYAnchor constraintEqualToAnchor:_growthButton.centerYAnchor],
             [stack.topAnchor constraintEqualToAnchor:_card.topAnchor constant:20],
             [stack.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:20],
             [stack.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-20],
@@ -225,6 +264,49 @@ static WQMAppSizeFilter WQMAppSizeFilterForModel(WQMAppModel *app)
         ]];
     }
     return self;
+}
+
+- (void)setGrowthApp:(WQMAppModel *)app change:(long long)change comparable:(BOOL)comparable
+{
+    NSString *title = WQML(@"APP_RECENT_GROWTH", @"最近变大");
+    NSString *amount = app ? [@"+" stringByAppendingString:WQMFormatBytes((unsigned long long)change)] : nil;
+    NSString *subtitle = app
+        ? [NSString stringWithFormat:WQML(@"APP_RECENT_GROWTH_DETAIL", @"%@  %@ · 较上次扫描"),
+           app.displayName, amount]
+        : comparable ? WQML(@"APP_RECENT_GROWTH_NONE", @"可比较的 App 本次没有变大")
+                     : WQML(@"SPACE_NEEDS_SAMPLES", @"等待两次可比较的扫描");
+    UIButtonConfiguration *config = _growthButton.configuration;
+    config.attributedTitle = [[NSAttributedString alloc] initWithString:title attributes:@{
+        NSForegroundColorAttributeName: WQMTheme.textPrimaryColor,
+    }];
+    NSMutableAttributedString *detail = [[NSMutableAttributedString alloc] initWithString:subtitle attributes:@{
+        NSForegroundColorAttributeName: WQMTheme.textSecondaryColor,
+    }];
+    if (amount) {
+        NSRange range = [subtitle rangeOfString:amount options:NSBackwardsSearch];
+        if (range.location != NSNotFound) {
+            [detail addAttribute:NSForegroundColorAttributeName value:WQMTheme.dangerColor range:range];
+        }
+    }
+    config.attributedSubtitle = detail;
+    config.titleTextAttributesTransformer = ^NSDictionary *(__unused NSDictionary *incoming) {
+        return @{NSFontAttributeName: [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline],
+                 NSForegroundColorAttributeName: WQMTheme.textPrimaryColor};
+    };
+    config.subtitleTextAttributesTransformer = ^NSDictionary *(NSDictionary *incoming) {
+        NSMutableDictionary *attributes = [incoming mutableCopy];
+        attributes[NSFontAttributeName] = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+        return attributes;
+    };
+    config.titleLineBreakMode = NSLineBreakByWordWrapping;
+    config.subtitleLineBreakMode = NSLineBreakByWordWrapping;
+    _growthButton.configuration = config;
+    _growthButton.accessibilityLabel = title;
+    _growthButton.accessibilityValue = subtitle;
+    _growthButton.accessibilityHint = app ? WQML(@"DIR_TITLE", @"目录变化")
+                                         : WQML(@"SPACE_CHANGES", @"空间变化");
+    _growthRow.hidden = NO;
+    [self setNeedsLayout];
 }
 
 - (void)setApps:(NSArray<WQMAppModel *> *)apps
@@ -455,6 +537,8 @@ static WQMAppSizeFilter WQMAppSizeFilterForModel(WQMAppModel *app)
     BOOL _scanning;
     WQMConfirmationGate *_restoreGate;
     WQMAppsSummaryView *_summaryView;
+    WQMAppModel *_growthApp;
+    NSUInteger _growthGeneration;
     NSMutableSet<NSString *> *_animatedApps;
     NSDate *_cacheLoadedAt;
     BOOL _presentedFixtureActions;
@@ -497,6 +581,8 @@ static WQMAppSizeFilter WQMAppSizeFilterForModel(WQMAppModel *app)
 
     _summaryView = [[WQMAppsSummaryView alloc] initWithFrame:CGRectMake(0, 0, self.tableView.bounds.size.width, 146)];
     _summaryView.searchBar.delegate = self;
+    [_summaryView.growthButton addTarget:self action:@selector(openRecentGrowth)
+                        forControlEvents:UIControlEventPrimaryActionTriggered];
     self.tableView.tableHeaderView = _summaryView;
     [_summaryView setApps:@[] status:WQML(@"PREPARING_SCAN", @"准备扫描") scanning:YES stale:NO];
     UITapGestureRecognizer *dismissTap =
@@ -730,6 +816,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
         _statusStale = NO;
         [self rebuildVisibleApps];
         [self updateSummary];
+        [self updateRecentGrowthForApps:_apps];
         [self.tableView reloadData];
 
         NSTimeInterval age = -[cache.updatedAt timeIntervalSinceNow];
@@ -807,6 +894,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
             self->_cacheLoadedAt = NSDate.date;
             [self->_animatedApps removeAllObjects];
             dispatch_async(WQMIndexSaveQueue(), ^{ [WQMAppCache saveResult:result]; });
+            [self updateRecentGrowthForApps:result.apps];
         } else if (self->_apps.count) {
             self->_status = result.cancelled
                 ? WQML(@"APP_INDEX_UPDATE_CANCELLED", @"更新已取消，继续显示缓存索引")
@@ -883,6 +971,43 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
 {
     [_summaryView setApps:_apps status:[self taggedStatus:_status]
                   scanning:_scanning stale:_statusStale];
+}
+
+- (void)updateRecentGrowthForApps:(NSArray<WQMAppModel *> *)apps
+{
+    NSUInteger generation = ++_growthGeneration;
+    __weak typeof(self) weakSelf = self;
+    // The serial queue orders this read after the completed scan has saved its history.
+    dispatch_async(WQMIndexSaveQueue(), ^{
+        WQMAppModel *largest = nil;
+        long long highest = 0;
+        BOOL comparable = NO;
+        for (WQMAppModel *app in apps) {
+            NSNumber *change = [WQMScanHistory changeForApp:app];
+            comparable = comparable || change != nil;
+            if (change.longLongValue > highest) {
+                highest = change.longLongValue;
+                largest = app;
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self || generation != self->_growthGeneration) return;
+            self->_growthApp = largest;
+            [self->_summaryView setGrowthApp:largest change:highest comparable:comparable];
+            [self.view setNeedsLayout];
+        });
+    });
+}
+
+- (void)openRecentGrowth
+{
+    if (_growthApp) {
+        WQMDirectoryChangesViewController *detail = [[WQMDirectoryChangesViewController alloc] initWithApp:_growthApp];
+        [self.navigationController pushViewController:detail animated:YES];
+    } else {
+        [self showStorageChanges];
+    }
 }
 
 /// UI tests need to see whether a scan was restarted or simply kept running.
@@ -1168,7 +1293,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
             return;
         }
         if (action == WQMAppActionRestore) {
-            [self loadBackupsAndShowRestorePickerForApp:app];
+            [self openRestoreWorkbenchForApp:app];
             return;
         }
         if (action == WQMAppActionInspectSpace) {
@@ -1299,12 +1424,31 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     [self removeSheetBlur];
 }
 
-- (void)loadBackupsAndShowRestorePickerForApp:(WQMAppModel *)app
+- (UIViewController *)restorePreviewForImportedBackup:(WQMBackupRecord *)backup
 {
-    UIAlertController *loading = [UIAlertController alertControllerWithTitle:WQML(@"RESTORE_LOADING_TITLE", @"正在读取备份")
-                                                                     message:WQML(@"PLEASE_WAIT", @"请稍候…")
-                                                              preferredStyle:UIAlertControllerStyleAlert];
-    [self presentViewController:loading animated:YES completion:nil];
+    [self loadViewIfNeeded];
+    WQMAppModel *target = nil;
+    for (WQMAppModel *app in _apps) {
+        if (![app.bundleIdentifier isEqualToString:backup.bundleIdentifier] || !app.identityKnown || !app.accessAvailable) continue;
+        if (target && ![target.containerPath isEqualToString:app.containerPath]) {
+            target = nil;
+            break;
+        }
+        target = app;
+    }
+    if (!target) return [[WQMRestoreWorkbenchViewController alloc] initWithBackup:backup targetApp:nil restore:nil];
+    WQMAppModel *snapshot = [target snapshotCopy];
+    __weak typeof(self) weakSelf = self;
+    return [[WQMRestoreWorkbenchViewController alloc] initWithBackup:backup targetApp:snapshot
+        restore:^(WQMBackupRecord *selected) {
+            [weakSelf beginRestoreConfirmationForBackup:selected app:snapshot];
+        }];
+}
+
+- (void)openRestoreWorkbenchForApp:(WQMAppModel *)app
+{
+    if (![WQMLongOperationBanner startOperationWithTitle:WQML(@"RESTORE_LOADING_TITLE", @"正在读取备份")
+                                                     status:nil cancelHandler:nil]) return;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSArray<WQMBackupRecord *> *matching = [[WQMBackupStore allBackups]
             filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:
@@ -1312,54 +1456,17 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
                 return [backup.bundleIdentifier isEqualToString:app.bundleIdentifier];
             }]];
         dispatch_async(dispatch_get_main_queue(), ^{
-            [loading dismissViewControllerAnimated:YES completion:^{
-                if (!matching.count) {
-                    UIAlertController *empty = [UIAlertController
-                        alertControllerWithTitle:WQML(@"RESTORE_NO_BACKUPS_TITLE", @"没有可用备份")
-                        message:[NSString stringWithFormat:
-                                 WQML(@"RESTORE_NO_BACKUPS_MESSAGE", @"%@ 还没有备份记录。"),
-                                 app.displayName]
-                        preferredStyle:UIAlertControllerStyleAlert];
-                    [empty addAction:[UIAlertAction actionWithTitle:WQML(@"OK", @"确定")
-                                                              style:UIAlertActionStyleDefault
-                                                            handler:nil]];
-                    [self presentViewController:empty animated:YES completion:nil];
-                    return;
-                }
-                [self showRestorePickerForApp:app backups:matching];
+            [WQMLongOperationBanner.shared hideWithCompletion:^{
+                if (self.navigationController.topViewController != self || !self.viewIfLoaded.window) return;
+                __weak typeof(self) weakSelf = self;
+                WQMRestoreWorkbenchViewController *workbench = [[WQMRestoreWorkbenchViewController alloc]
+                    initWithBackups:matching targetApp:app restore:^(WQMBackupRecord *backup) {
+                    [weakSelf beginRestoreConfirmationForBackup:backup app:app];
+                }];
+                [self.navigationController pushViewController:workbench animated:YES];
             }];
         });
     });
-}
-
-- (void)showRestorePickerForApp:(WQMAppModel *)app
-                        backups:(NSArray<WQMBackupRecord *> *)backups
-{
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:WQML(@"RESTORE_CHOOSER_TITLE", @"选择恢复备份")
-                                                                   message:app.displayName
-                                                            preferredStyle:UIAlertControllerStyleActionSheet];
-    NSDateFormatter *formatter = [NSDateFormatter new];
-    formatter.locale = [WQMLanguageManager sharedManager].locale;
-    formatter.dateStyle = NSDateFormatterMediumStyle;
-    formatter.timeStyle = NSDateFormatterShortStyle;
-    for (WQMBackupRecord *backup in backups) {
-        NSString *title = [NSString stringWithFormat:@"%@ · %@%@",
-                           backup.scopeName,
-                           [formatter stringFromDate:backup.createdAt],
-                           backup.reason.length ? [NSString stringWithFormat:@" · %@", backup.reason] : @""];
-        [sheet addAction:[UIAlertAction actionWithTitle:title
-                                                  style:UIAlertActionStyleDefault
-                                                handler:^(__unused UIAlertAction *action) {
-            [self beginRestoreConfirmationForBackup:backup app:app];
-        }]];
-    }
-    [sheet addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel handler:nil]];
-    sheet.popoverPresentationController.sourceView = self.tableView;
-    CGRect anchor = self.tableView.bounds;
-    anchor.origin = CGPointMake(CGRectGetMidX(anchor), CGRectGetMidY(anchor));
-    anchor.size = CGSizeMake(1, 1);
-    sheet.popoverPresentationController.sourceRect = anchor;
-    [self presentViewController:sheet animated:YES completion:nil];
 }
 
 - (void)beginRestoreConfirmationForBackup:(WQMBackupRecord *)backup app:(WQMAppModel *)app
@@ -1368,13 +1475,17 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     NSString *operation = [@"restore:" stringByAppendingString:NSUUID.UUID.UUIDString];
     if (![_restoreGate beginForOperation:operation]) return;
 
+    NSString *separator = WQML(@"LIST_SEPARATOR", @"、");
     NSString *message = [NSString stringWithFormat:
-                         WQML(@"RESTORE_SCOPE_MESSAGE",
-                              @"目标：%@\nBundle ID：%@\n\n将用以下备份替换目标 App 的 %@：\n%@\n\n"
-                               "执行前会先自动备份目标当前数据。恢复期间目标 App 必须保持关闭。"),
-                         app.displayName, app.bundleIdentifier,
-                         [backup.parts componentsJoinedByString:WQML(@"LIST_SEPARATOR", @"、")],
-                         backup.path];
+        WQML(@"WORKBENCH_CONFIRM_SCOPE", @"目标 App：%@（%@）\n\n写回范围：%@\n\n执行前会先备份当前数据。请保持目标 App 关闭。"),
+        app.displayName, app.bundleIdentifier, [backup.requestedParts componentsJoinedByString:separator]];
+    NSMutableArray<NSString *> *cleared = [backup.requestedParts mutableCopy];
+    [cleared removeObjectsInArray:backup.parts];
+    if (cleared.count) {
+        message = [message stringByAppendingFormat:@"\n\n%@",
+            [NSString stringWithFormat:WQML(@"WORKBENCH_CONFIRM_CLEAR", @"备份中没有这些目录，它们的现有内容会被清空：%@"),
+             [cleared componentsJoinedByString:separator]]];
+    }
     message = [message stringByAppendingString:WQMLoadProfileConfirmationLine()];
     UIAlertController *scopeAlert = [UIAlertController
         alertControllerWithTitle:WQML(@"RESTORE_SCOPE_TITLE", @"恢复范围确认")
@@ -1383,7 +1494,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     [scopeAlert addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel
                                                 handler:^(__unused UIAlertAction *action) {
         __strong typeof(weakSelf) self = weakSelf;
-        [self->_restoreGate cancel];
+        if (self) [self->_restoreGate cancel];
     }]];
     [scopeAlert addAction:[UIAlertAction actionWithTitle:WQML(@"UNDERSTOOD_CONTINUE", @"我已了解，继续")
                                                   style:UIAlertActionStyleDefault
@@ -1392,7 +1503,7 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
         if (!self || ![self->_restoreGate acknowledgeScopeForOperation:operation]) return;
         [self showFinalRestoreConfirmationForBackup:backup app:app operation:operation];
     }]];
-    [self presentViewController:scopeAlert animated:YES completion:nil];
+    [WQMAlertPresenter presentViewController:scopeAlert animated:YES completion:nil];
 }
 
 - (void)showFinalRestoreConfirmationForBackup:(WQMBackupRecord *)backup
@@ -1400,8 +1511,8 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
                                     operation:(NSString *)operation
 {
     NSString *message = [NSString stringWithFormat:
-                         WQML(@"RESTORE_FINAL_MESSAGE",
-                              @"这是第二次确认。目标 App 当前数据将被清空并由备份替换。\n\n"
+                         WQML(@"WORKBENCH_CONFIRM_FINAL",
+                              @"选定范围内的当前数据将被替换或清空。\n\n"
                                "请输入 App 名称“%@”以确认执行。"), app.displayName];
     UIAlertController *alert = [UIAlertController
         alertControllerWithTitle:WQML(@"RESTORE_FINAL_TITLE", @"最终确认：替换 App 数据")
@@ -1415,14 +1526,15 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
     [alert addAction:[UIAlertAction actionWithTitle:WQML(@"CANCEL", @"取消") style:UIAlertActionStyleCancel
                                             handler:^(__unused UIAlertAction *action) {
         __strong typeof(weakSelf) self = weakSelf;
-        [self->_restoreGate cancel];
+        if (self) [self->_restoreGate cancel];
     }]];
+    __weak UIAlertController *weakAlert = alert;
     [alert addAction:[UIAlertAction actionWithTitle:WQML(@"RESTORE_REPLACE_ACTION", @"替换数据")
                                               style:UIAlertActionStyleDestructive
                                             handler:^(__unused UIAlertAction *action) {
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) return;
-        NSString *typed = [alert.textFields.firstObject.text stringByTrimmingCharactersInSet:
+        NSString *typed = [weakAlert.textFields.firstObject.text stringByTrimmingCharactersInSet:
                            NSCharacterSet.whitespaceAndNewlineCharacterSet];
         if (![typed isEqualToString:app.displayName]) {
             UIAlertController *error = [UIAlertController
@@ -1434,13 +1546,13 @@ static BOOL WQMUIHidesFixtureSpinner(void) { return NO; }
                                                     handler:^(__unused UIAlertAction *a) {
                 [self showFinalRestoreConfirmationForBackup:backup app:app operation:operation];
             }]];
-            [self presentViewController:error animated:YES completion:nil];
+            [WQMAlertPresenter presentViewController:error animated:YES completion:nil];
             return;
         }
         if (![self->_restoreGate authorizeExecutionForOperation:operation]) return;
         [self startRestoreBackup:backup app:app];
     }]];
-    [self presentViewController:alert animated:YES completion:nil];
+    [WQMAlertPresenter presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)startRestoreBackup:(WQMBackupRecord *)backup app:(WQMAppModel *)app

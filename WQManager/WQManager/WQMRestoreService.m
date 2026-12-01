@@ -137,7 +137,7 @@ static BOOL WQMRestoreAllowedPart(NSString *part)
 }
 
 
-static BOOL WQMRestoreValidateApp(WQMAppModel *app, NSString **reason)
+static BOOL WQMRestoreValidateApp(WQMAppModel *app, BOOL readOnly, NSString **reason)
 {
     if (!WQAppsSupportBundleIDValid(app.bundleIdentifier) ||
         !app.accessAvailable || !app.identityKnown) {
@@ -158,6 +158,13 @@ static BOOL WQMRestoreValidateApp(WQMAppModel *app, NSString **reason)
                                    @"目标 App 的容器标识不再匹配");
         return NO;
     }
+    if (readOnly) {
+        int readable = WQOpenDirectoryNoLinks(app.containerPath);
+        if (readable >= 0) {
+            close(readable);
+            return YES;
+        }
+    }
     if (!wq_grant(app.containerPath)) {
         if (reason) *reason = WQML(@"RESTORE_ERROR_GRANT_FAILED",
                                    @"无法取得目标 App 的访问权限");
@@ -166,7 +173,8 @@ static BOOL WQMRestoreValidateApp(WQMAppModel *app, NSString **reason)
     return YES;
 }
 
-static BOOL WQMRestoreVerifyBackup(WQMBackupRecord *record, WQMLoadController *load, NSString **reason)
+static BOOL WQMRestoreVerifyBackup(WQMBackupRecord *record, WQMLoadController *load,
+                                   NSProgress *inspection, NSString **reason)
 {
     NSString *root = [WQMBackupStore backupRoot].stringByStandardizingPath;
     NSString *path = record.path.stringByStandardizingPath;
@@ -175,6 +183,12 @@ static BOOL WQMRestoreVerifyBackup(WQMBackupRecord *record, WQMLoadController *l
                                    @"备份不在 WQManager 的备份目录内");
         return NO;
     }
+    int directory = WQOpenDirectoryNoLinks(path);
+    if (directory < 0) {
+        if (reason) *reason = WQML(@"RESTORE_ERROR_BACKUP_CHANGED", @"备份清单已变化或无效");
+        return NO;
+    }
+    close(directory);
     NSString *loadError = nil;
     WQMBackupRecord *fresh = [WQMBackupRecord recordAtPath:path error:&loadError];
     if (!fresh || ![fresh.bundleIdentifier isEqualToString:record.bundleIdentifier] ||
@@ -188,9 +202,9 @@ static BOOL WQMRestoreVerifyBackup(WQMBackupRecord *record, WQMLoadController *l
     for (NSString *part in fresh.parts) {
         BOOL exists = NO;
         NSString *partPath = [path stringByAppendingPathComponent:part];
-        NSString *hash = WQAppsSupportTreeContentSignaturePaced(
+        NSString *hash = WQAppsSupportTreeContentSignatureCancellable(
             partPath, &exists,
-            ^(unsigned long long bytes) { [load consumeBytes:bytes]; }, reason);
+            ^(unsigned long long bytes) { [load consumeBytes:bytes]; }, inspection, reason);
         if (!hash || !exists || ![hash isEqualToString:fresh.partHashes[part]]) {
             if (reason && !*reason) *reason = [NSString stringWithFormat:
                                                WQML(@"RESTORE_ERROR_BACKUP_PART_CHANGED",
@@ -430,6 +444,66 @@ static BOOL WQMRestoreTargetMatchesBackup(NSString *container, NSArray<NSString 
 
 @implementation WQMRestoreService
 
++ (NSProgress *)inspectBackup:(WQMBackupRecord *)backup
+             targetApp:(WQMAppModel *)app
+            completion:(void (^)(BOOL verified, NSDictionary<NSString *, NSNumber *> *impacts,
+                                 NSString *_Nullable message))completion
+{
+    NSProgress *inspection = [NSProgress discreteProgressWithTotalUnitCount:1];
+    WQMLoadController *load = [WQMLoadController controllerForCurrentPreferences];
+    dispatch_async(dispatch_get_global_queue(load.plan.qos, 0), ^{
+        if (inspection.cancelled) return;
+        NSString *reason = nil;
+        BOOL verified = WQMRestoreVerifyBackup(backup, load, inspection, &reason);
+        if (inspection.cancelled) return;
+        NSMutableDictionary<NSString *, NSNumber *> *impacts = [NSMutableDictionary new];
+        if (verified && app && ![app.bundleIdentifier isEqualToString:backup.bundleIdentifier]) {
+            reason = WQML(@"RESTORE_ERROR_BUNDLE_ID_MISMATCH", @"备份与目标 App 的 Bundle ID 不一致。");
+        } else if (verified && app && WQMRestoreValidateApp(app, YES, &reason)) {
+            for (NSString *part in backup.requestedParts) {
+                if (inspection.cancelled) return;
+                WQMRestorePartImpact impact = WQMRestorePartImpactUnknown;
+                NSString *target = [app.containerPath stringByAppendingPathComponent:part];
+                int parentFD = WQOpenDirectoryNoLinks(target.stringByDeletingLastPathComponent);
+                if (parentFD < 0 && errno != ENOENT) {
+                    impacts[part] = @(impact);
+                    continue;
+                }
+                if (parentFD >= 0) close(parentFD);
+                BOOL hasBackup = [backup.parts containsObject:part];
+                if (hasBackup) {
+                    BOOL exists = NO;
+                    NSString *hash = WQAppsSupportTreeContentSignatureCancellable(target, &exists,
+                        ^(unsigned long long bytes) { [load consumeBytes:bytes]; }, inspection, NULL);
+                    if (hash) {
+                        if (!exists) impact = WQMRestorePartImpactAdd;
+                        else if ([hash isEqualToString:backup.partHashes[part]]) impact = WQMRestorePartImpactUnchanged;
+                        else impact = WQMRestorePartImpactReplace;
+                    }
+                } else {
+                    struct stat current = {0};
+                    if (lstat(target.fileSystemRepresentation, &current) != 0) {
+                        if (errno == ENOENT) impact = WQMRestorePartImpactEmpty;
+                    } else if (S_ISDIR(current.st_mode)) {
+                        NSArray *children = [NSFileManager.defaultManager contentsOfDirectoryAtPath:target error:nil];
+                        if (children) impact = children.count ? WQMRestorePartImpactClear : WQMRestorePartImpactEmpty;
+                    }
+                }
+                impacts[part] = @(impact);
+            }
+            if (!WQMRestoreValidateApp(app, YES, &reason)) [impacts removeAllObjects];
+        }
+        NSString *message = reason;
+        NSDictionary *result = [impacts copy];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (inspection.cancelled) return;
+            inspection.completedUnitCount = 1;
+            completion(verified, result, message);
+        });
+    });
+    return inspection;
+}
+
 + (void)setRecoveryRootForTesting:(NSString *)root { gWQMRecoveryRoot = [root copy]; }
 
 - (void)restoreBackup:(WQMBackupRecord *)backup
@@ -482,12 +556,12 @@ static BOOL WQMRestoreTargetMatchesBackup(NSString *container, NSArray<NSString 
             finish(NO, WQML(@"RESTORE_ERROR_UNKNOWN_SCOPE", @"备份范围无法识别。"), nil);
             return;
         }
-        if (!WQMRestoreValidateApp(app, &reason)) {
+        if (!WQMRestoreValidateApp(app, NO, &reason)) {
             finish(NO, reason ?: WQML(@"RESTORE_ERROR_TARGET_VALIDATION", @"目标 App 校验失败。"), nil);
             return;
         }
         report(WQML(@"RESTORE_PROGRESS_VERIFY_BACKUP", @"正在校验备份内容…"));
-        if (!WQMRestoreVerifyBackup(backup, load, &reason)) {
+        if (!WQMRestoreVerifyBackup(backup, load, nil, &reason)) {
             finish(NO, reason ?: WQML(@"RESTORE_ERROR_BACKUP_VALIDATION", @"备份校验失败。"), nil);
             return;
         }
@@ -537,7 +611,7 @@ static BOOL WQMRestoreTargetMatchesBackup(NSString *container, NSArray<NSString 
                                 validation ?: @""], nil);
                     return;
                 }
-                if (!WQMRestoreValidateApp(app, &validation)) {
+                if (!WQMRestoreValidateApp(app, NO, &validation)) {
                     finish(NO, [NSString stringWithFormat:
                                 WQML(@"RESTORE_ERROR_APP_CHANGED_AFTER_SAFETY",
                                      @"目标 App 在安全备份后发生变化，未修改数据。%@"),
@@ -558,7 +632,7 @@ static BOOL WQMRestoreTargetMatchesBackup(NSString *container, NSArray<NSString 
                 }
                 BOOL sourceOK = reducePasses
                     ? WQMRestoreBackupMetadataUnchanged(backup, sourceMetadata, &validation)
-                    : WQMRestoreVerifyBackup(backup, load, &validation);
+                    : WQMRestoreVerifyBackup(backup, load, nil, &validation);
                 if (!sourceOK) {
                     finish(NO, [NSString stringWithFormat:
                                 WQML(@"RESTORE_ERROR_SOURCE_CHANGED",
@@ -772,7 +846,7 @@ static BOOL WQMRestoreTargetMatchesBackup(NSString *container, NSArray<NSString 
         WQMBackupRecord *safety = [WQMBackupRecord recordAtPath:safetyPath error:nil];
         NSString *reason = nil;
         if (!safety || ![safety.requestedParts isEqualToArray:parts] || ![safety.bundleIdentifier isEqualToString:bundleID] ||
-            !WQMRestoreVerifyBackup(safety, load, &reason)) {
+            !WQMRestoreVerifyBackup(safety, load, nil, &reason)) {
             finish(NO, reason ?: WQML(@"RECOVERY_ERROR_SAFETY_UNAVAILABLE",
                                       @"自动安全备份已不可用，需要人工检查。"), nil);
             return;

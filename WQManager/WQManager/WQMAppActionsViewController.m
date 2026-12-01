@@ -93,8 +93,8 @@ static NSString *WQMAppActionAccessibilityIdentifier(WQMAppAction action)
                                           symbol:@"externaldrive.fill.badge.plus"
                                          primary:NO
                                           action:WQMAppActionFullBackup];
-    UIButton *restore = [self actionButtonWithTitle:WQML(@"RESTORE_BACKUP", @"从备份恢复")
-                                           subtitle:WQML(@"RESTORE_SUB", @"替换同一 App 的数据")
+    UIButton *restore = [self actionButtonWithTitle:WQML(@"WORKBENCH_TITLE", @"恢复工作台")
+                                           subtitle:WQML(@"WORKBENCH_ACTION_SUB", @"校验备份并预览恢复范围")
                                              symbol:@"arrow.triangle.2.circlepath"
                                             primary:NO
                                              action:WQMAppActionRestore];

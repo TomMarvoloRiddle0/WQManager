@@ -11,6 +11,7 @@
 
 @interface WQMMainTabBarController () {
     NSURL *_pendingSharedBackupURL;
+    NSString *_pendingMigrationCode;
     BOOL _hasAppeared;
 }
 @end
@@ -29,6 +30,10 @@
                                                      tag:0];
 
     WQMBackupsViewController *backupsRoot = [WQMBackupsViewController new];
+    __weak WQMAppsViewController *appsForPreview = appsRoot;
+    backupsRoot.migrationPreviewProvider = ^UIViewController *(WQMBackupRecord *backup) {
+        return [appsForPreview restorePreviewForImportedBackup:backup];
+    };
     UINavigationController *backups = [[UINavigationController alloc] initWithRootViewController:backupsRoot];
     backups.navigationBar.prefersLargeTitles = YES;
     backups.tabBarItem = [[UITabBarItem alloc] initWithTitle:WQML(@"TAB_BACKUPS", @"备份")
@@ -78,6 +83,10 @@
         [self consumePendingSharedBackup];
         return;
     }
+    if (_pendingMigrationCode) {
+        [self consumePendingMigrationCode];
+        return;
+    }
     static BOOL checkedRecovery;
     if (checkedRecovery) return;
     checkedRecovery = YES;
@@ -110,6 +119,27 @@
         [navigation popToRootViewControllerAnimated:NO];
         WQMBackupsViewController *backups = navigation.viewControllers.firstObject;
         [backups importBackupAtURL:url];
+    });
+}
+
+- (void)openMigrationCode:(NSString *)code
+{
+    if (!code.length) return;
+    _pendingMigrationCode = [code copy];
+    if (_hasAppeared) [self consumePendingMigrationCode];
+}
+
+- (void)consumePendingMigrationCode
+{
+    NSString *code = _pendingMigrationCode;
+    if (!code.length) return;
+    _pendingMigrationCode = nil;
+    self.selectedIndex = 1;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UINavigationController *navigation = self.viewControllers[1];
+        [navigation popToRootViewControllerAnimated:NO];
+        WQMBackupsViewController *backups = navigation.viewControllers.firstObject;
+        [backups receiveMigrationWithCode:code];
     });
 }
 
