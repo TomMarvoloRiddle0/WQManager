@@ -567,6 +567,21 @@ typedef NS_ENUM(NSInteger, WQMCleanerQuickAction) {
 - (void)configureWithTarget:(WQMCleanTarget *)target;
 @end
 
+// 清理目标的友好显示名；未匹配到的用路径末段。
+static NSString *WQMCleanTargetDisplayName(NSString *relativePath)
+{
+    NSDictionary<NSString *, NSString *> *names = @{
+        @"Library/Caches": WQML(@"CLEAN_CHIP_CACHE", @"缓存"),
+        @"tmp": WQML(@"CLEAN_CHIP_TMP", @"临时"),
+        @"Library/WebKit": WQML(@"CLEAN_CHIP_WEBKIT", @"网页缓存"),
+        @"Library/HTTPStorages": WQML(@"CLEAN_CHIP_HTTP", @"网络缓存"),
+        @"Library/SplashBoard": WQML(@"CLEAN_CHIP_SPLASH", @"快照缓存"),
+        @"Library/Logs": WQML(@"CLEAN_CHIP_LOGS", @"日志"),
+    };
+    NSString *name = names[relativePath];
+    return name ?: relativePath.lastPathComponent ?: @"";
+}
+
 @implementation WQMCleanTargetOptionView
 
 - (instancetype)initWithFrame:(CGRect)frame
@@ -636,12 +651,7 @@ typedef NS_ENUM(NSInteger, WQMCleanerQuickAction) {
 
 - (void)configureWithTarget:(WQMCleanTarget *)target
 {
-    NSString *name = target.relativePath.lastPathComponent;
-    if ([target.relativePath isEqualToString:@"Library/Caches"]) {
-        name = WQML(@"CLEAN_CHIP_CACHE", @"缓存");
-    } else if ([target.relativePath isEqualToString:@"tmp"]) {
-        name = WQML(@"CLEAN_CHIP_TMP", @"临时");
-    }
+    NSString *name = WQMCleanTargetDisplayName(target.relativePath);
     _nameLabel.text = name;
     _pathLabel.text = target.relativePath;
     _sizeLabel.text = target.bytesKnown ? WQMFormatBytes(target.bytes) : WQML(@"UNKNOWN", @"未知");
@@ -686,7 +696,7 @@ typedef NS_ENUM(NSInteger, WQMCleanerQuickAction) {
     NSLayoutConstraint *_iconLeadingToCard;
     NSLayoutConstraint *_sizeTrailingToChevron;
     NSLayoutConstraint *_sizeTrailingToCard;
-    WQMCleanTargetOptionView *_optionViews[2];
+    NSMutableArray<WQMCleanTargetOptionView *> *_optionViews;
     NSArray<NSNumber *> *_visibleTargetIndices;
     WQMCleanItem *_currentItem;
     BOOL _expanded;
@@ -780,16 +790,7 @@ typedef NS_ENUM(NSInteger, WQMCleanerQuickAction) {
         _optionsStack.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(0, 46, 0, 0);
         _optionsStack.hidden = YES;
 
-        for (NSUInteger i = 0; i < 2; i++) {
-            WQMCleanTargetOptionView *option = [[WQMCleanTargetOptionView alloc] initWithFrame:CGRectZero];
-            option.tag = (NSInteger)i;
-            option.hidden = YES;
-            [option addTarget:self
-                       action:@selector(optionTapped:)
-             forControlEvents:UIControlEventTouchUpInside];
-            _optionViews[i] = option;
-            [_optionsStack addArrangedSubview:option];
-        }
+        _optionViews = [NSMutableArray new];
 
         _contentStack = [[UIStackView alloc] initWithArrangedSubviews:
                          @[_headerContainer, _optionsStack]];
@@ -861,19 +862,23 @@ typedef NS_ENUM(NSInteger, WQMCleanerQuickAction) {
 
 - (NSString *)displayNameForTarget:(WQMCleanTarget *)target
 {
-    if ([target.relativePath isEqualToString:@"Library/Caches"]) {
-        return WQML(@"CLEAN_CHIP_CACHE", @"缓存");
-    }
-    if ([target.relativePath isEqualToString:@"tmp"]) {
-        return WQML(@"CLEAN_CHIP_TMP", @"临时");
-    }
-    return target.relativePath.lastPathComponent ?: @"";
+    return WQMCleanTargetDisplayName(target.relativePath);
 }
 
 - (void)updateOptions
 {
     NSUInteger count = _visibleTargetIndices.count;
-    for (NSUInteger slot = 0; slot < 2; slot++) {
+    while (_optionViews.count < count) {
+        WQMCleanTargetOptionView *option =
+            [[WQMCleanTargetOptionView alloc] initWithFrame:CGRectZero];
+        option.hidden = YES;
+        [option addTarget:self
+                   action:@selector(optionTapped:)
+         forControlEvents:UIControlEventTouchUpInside];
+        [_optionsStack addArrangedSubview:option];
+        [_optionViews addObject:option];
+    }
+    for (NSUInteger slot = 0; slot < _optionViews.count; slot++) {
         WQMCleanTargetOptionView *option = _optionViews[slot];
         if (slot >= count) {
             option.hidden = YES;

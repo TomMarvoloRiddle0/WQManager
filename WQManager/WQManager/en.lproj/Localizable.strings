@@ -47,6 +47,10 @@
 /* 清理位置标签 */
 "CLEAN_CHIP_CACHE" = "Cache";
 "CLEAN_CHIP_TMP" = "Temp";
+"CLEAN_CHIP_WEBKIT" = "Web cache";
+"CLEAN_CHIP_HTTP" = "Network cache";
+"CLEAN_CHIP_SPLASH" = "Snapshots";
+"CLEAN_CHIP_LOGS" = "Logs";
 "CLEAN_COMPACT_ACCESSIBILITY" = "Cleanable %@, %lu apps selected";
 "SELECT_ALL" = "Select All";
 "CLEAR_SELECTION" = "Clear Selection";

@@ -1,0 +1,72 @@
+name: Build IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select newest installed Xcode
+        run: |
+          python3 - <<'PY'
+          import glob, plistlib, subprocess
+          apps = []
+          for path in glob.glob('/Applications/Xcode*.app'):
+              with open(path + '/Contents/Info.plist', 'rb') as file:
+                  version = plistlib.load(file)['CFBundleShortVersionString']
+              try:
+                  parts = tuple(int(value) for value in version.split('.'))
+              except ValueError:
+                  continue
+              apps.append((parts, path))
+          assert apps, 'No Xcode installed'
+          version, path = max(apps)
+          assert version >= (26, 0), 'Install Xcode 26 or later on the runner.'
+          subprocess.run(['sudo', 'xcode-select', '-s', path + '/Contents/Developer'], check=True)
+          PY
+
+      - name: Prepare compatible CI project
+        run: |
+          gem install xcodeproj --version 1.27.0 --no-document --user-install
+          ruby tests/prepare_ci_project.rb "$RUNNER_TEMP/WQManager-CI"
+
+      - name: Build device app (unsigned)
+        run: >-
+          xcodebuild -project "$RUNNER_TEMP/WQManager-CI/WQManager.xcodeproj"
+          -scheme WQManager -configuration Release
+          -destination 'generic/platform=iOS'
+          -derivedDataPath "$RUNNER_TEMP/WQManager"
+          CODE_SIGNING_ALLOWED=NO build
+
+      - name: Package unsigned IPA
+        run: |
+          cd "$RUNNER_TEMP"
+          APP=$(ls -d WQManager/Build/Products/Release-iphoneos/WQManager.app | head -1)
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          NAME="WQManager-${GITHUB_SHA::7}-unsigned.ipa"
+          zip -qr "$NAME" Payload
+          shasum -a 256 "$NAME" > "$NAME.sha256"
+          echo "IPA_PATH=$RUNNER_TEMP/$NAME" >> "$GITHUB_ENV"
+          echo "IPA_NAME=$NAME" >> "$GITHUB_ENV"
+          ls -l "$NAME"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.IPA_NAME }}
+          path: |
+            ${{ env.IPA_PATH }}
+            ${{ env.IPA_PATH }}.sha256
+          if-no-files-found: error

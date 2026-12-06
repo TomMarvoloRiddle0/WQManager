@@ -27,6 +27,77 @@ int main(void)
                                          inAppDataContainer:container
                                                       reason:&reason],
                   @"tmp should be allowed");
+        WQMAssert([WQMSafetyPolicy isAllowedCleanupPath:
+                   [container stringByAppendingPathComponent:@"Library/WebKit"]
+                                         inAppDataContainer:container
+                                                      reason:&reason],
+                  @"Library/WebKit should be allowed");
+        WQMAssert([WQMSafetyPolicy isAllowedCleanupPath:
+                   [container stringByAppendingPathComponent:@"Library/HTTPStorages"]
+                                         inAppDataContainer:container
+                                                      reason:&reason],
+                  @"Library/HTTPStorages should be allowed");
+        WQMAssert([WQMSafetyPolicy isAllowedCleanupPath:
+                   [container stringByAppendingPathComponent:@"Library/SplashBoard"]
+                                         inAppDataContainer:container
+                                                      reason:&reason],
+                  @"Library/SplashBoard should be allowed");
+        WQMAssert([WQMSafetyPolicy isAllowedCleanupPath:
+                   [container stringByAppendingPathComponent:@"Library/Logs"]
+                                         inAppDataContainer:container
+                                                      reason:&reason],
+                  @"Library/Logs should be allowed");
+        WQMAssert([WQMSafetyPolicy isAllowedCleanupPath:
+                   [container stringByAppendingPathComponent:@"Library/Application Support/CloudMusic/Cache"]
+                                         inAppDataContainer:container
+                                                      reason:&reason],
+                  @"Application Support cache dirs should be allowed");
+        WQMAssert([WQMSafetyPolicy isAllowedCleanupPath:
+                   [container stringByAppendingPathComponent:@"Library/Application Support/YYCache"]
+                                         inAppDataContainer:container
+                                                      reason:&reason],
+                  @"Application Support top-level cache dirs should be allowed");
+        WQMAssert(![WQMSafetyPolicy isAllowedCleanupPath:
+                    [container stringByAppendingPathComponent:@"Library/Application Support/CloudMusic"]
+                                          inAppDataContainer:container
+                                                       reason:&reason],
+                  @"Application Support non-cache dirs must not be cleanup targets");
+        WQMAssert(![WQMSafetyPolicy isAllowedCleanupPath:
+                    [container stringByAppendingPathComponent:@"Library/Application Support/CloudMusic/Database/Cache/sub/deep"]
+                                          inAppDataContainer:container
+                                                       reason:&reason],
+                  @"Over-deep Application Support paths must not be cleanup targets");
+        WQMAssert(![WQMSafetyPolicy isAllowedCleanupPath:
+                    [container stringByAppendingPathComponent:@"Documents/abc/OpenData"]
+                                          inAppDataContainer:container
+                                                       reason:&reason],
+                  @"Per-app rules must not apply without a bundle identifier");
+
+        NSString *xin = @"com.tencent.xin";
+        WQMAssert([WQMSafetyPolicy isAllowedCleanupPath:
+                   [container stringByAppendingPathComponent:@"Documents/abc/OpenData"]
+                                         inAppDataContainer:container
+                                            bundleIdentifier:xin
+                                                      reason:&reason],
+                  @"WeChat OpenData should be allowed by per-app rule");
+        WQMAssert(![WQMSafetyPolicy isAllowedCleanupPath:
+                    [container stringByAppendingPathComponent:@"Documents/abc/OpenData"]
+                                          inAppDataContainer:container
+                                             bundleIdentifier:@"com.other.app"
+                                                       reason:&reason],
+                  @"Per-app rules must not apply to other apps");
+        WQMAssert(![WQMSafetyPolicy isAllowedCleanupPath:
+                    [container stringByAppendingPathComponent:@"Documents/abc/Media"]
+                                          inAppDataContainer:container
+                                             bundleIdentifier:xin
+                                                       reason:&reason],
+                  @"Non-matching per-app paths must remain rejected");
+        WQMAssert(![WQMSafetyPolicy isAllowedCleanupPath:
+                    [container stringByAppendingPathComponent:@"Documents/abc/OpenData/extra"]
+                                          inAppDataContainer:container
+                                             bundleIdentifier:xin
+                                                       reason:&reason],
+                  @"Per-app patterns must not match deeper paths");
         WQMAssert(![WQMSafetyPolicy isAllowedCleanupPath:
                     [container stringByAppendingPathComponent:@"Documents"]
                                           inAppDataContainer:container

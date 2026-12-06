@@ -4,7 +4,24 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning once it reaches 1.0.
 
-## [0.6.2] — 2026-12-01
+## [0.6.3] — Unreleased
+
+### Changed
+
+- 清理规则扩展：清理页不再只扫 `Library/Caches` 与 `tmp`，现在每个 App 额外
+  覆盖 `Library/WebKit`（网页缓存）、`Library/HTTPStorages`（网络会话缓存）、
+  `Library/SplashBoard`（启动图快照）与 `Library/Logs`（日志），并自动发现
+  `Library/Application Support` 内名称含 cache 的目录（深度 1–2，如
+  `Application Support/<App>/Cache`），与常见 App 自报的"缓存"口径对齐。
+- 按应用规则：新增按 BundleID 的通配清理路径（首个版本支持微信
+  `Documents/*/OpenData` 开放数据缓存）。规则在 `WQMSafetyPolicy`
+  `perAppCleanupPathPatterns` 中集中维护，通配符仅匹配单个目录组件。
+- 清理页展开后按目标数量动态渲染选项（原来固定 2 个插槽），并为新目录提供
+  友好名称（网页缓存/网络缓存/快照缓存/日志）。
+- 安全策略保持全部原有校验：容器 device/inode 身份校验、符号链接祖先检查、
+  标准化路径包含关系检查不变；新增规则同样逐目标复检后才执行删除。
+
+
 
 Version 0.6.2, build 8. 新增恢复工作台、Wi‑Fi 分享与换机迁移。
 

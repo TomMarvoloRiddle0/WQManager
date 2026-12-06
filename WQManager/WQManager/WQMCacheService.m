@@ -48,6 +48,7 @@
 @end
 
 static WQMCleanTarget *WQMScanTarget(NSString *container, NSString *relative,
+                                     NSString *bundleIdentifier,
                                      WQScanCancellation *cancellation,
                                      BOOL *limited)
 {
@@ -60,7 +61,8 @@ static WQMCleanTarget *WQMScanTarget(NSString *container, NSString *relative,
     NSString *reason = nil;
     if (![WQMSafetyPolicy isAllowedCleanupPath:target.path
                             inAppDataContainer:container
-                                         reason:&reason] ||
+                              bundleIdentifier:bundleIdentifier
+                                        reason:&reason] ||
         !WQCacheSafetyTargetMatchesContainer(target.path, container, relative)) {
         target.limited = YES;
         *limited = YES;
@@ -116,7 +118,8 @@ static BOOL WQMValidateCleanItem(WQMCleanItem *item, NSString **reason)
         if (!target.selected) continue;
         if (![WQMSafetyPolicy isAllowedCleanupPath:target.path
                                 inAppDataContainer:item.containerPath
-                                             reason:reason] ||
+                                  bundleIdentifier:item.bundleIdentifier
+                                            reason:reason] ||
             !WQCacheSafetyTargetMatchesContainer(target.path, item.containerPath, target.relativePath)) {
             return NO;
         }
@@ -144,6 +147,90 @@ static BOOL WQMValidateCleanItem(WQMCleanItem *item, NSString **reason)
         }
     }
     return YES;
+}
+
+// 列出容器内 Library/Application Support 下名称含 cache 的目录（深度 1–2），
+// 返回相对路径。跳过符号链接；枚举失败时返回空数组。
+static NSArray<NSString *> *WQMApplicationSupportCacheRelatives(NSString *container)
+{
+    NSMutableArray<NSString *> *relatives = [NSMutableArray new];
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *supportPath = [container stringByAppendingPathComponent:@"Library/Application Support"];
+    NSArray<NSString *> *topEntries = [fm contentsOfDirectoryAtPath:supportPath error:nil];
+    for (NSString *top in topEntries) {
+        NSString *topPath = [supportPath stringByAppendingPathComponent:top];
+        NSDictionary *topAttr = [fm attributesOfItemAtPath:topPath error:nil];
+        if ([topAttr.fileType isEqualToString:NSFileTypeDirectory] && !topAttr.symbolicLink) {
+            if ([top.lowercaseString containsString:@"cache"]) {
+                [relatives addObject:[@"Library/Application Support"
+                                       stringByAppendingPathComponent:top]];
+                continue;
+            }
+            NSArray<NSString *> *subEntries = [fm contentsOfDirectoryAtPath:topPath error:nil];
+            for (NSString *sub in subEntries) {
+                NSString *subPath = [topPath stringByAppendingPathComponent:sub];
+                NSDictionary *subAttr = [fm attributesOfItemAtPath:subPath error:nil];
+                if ([subAttr.fileType isEqualToString:NSFileTypeDirectory] && !subAttr.symbolicLink &&
+                    [sub.lowercaseString containsString:@"cache"]) {
+                    [relatives addObject:[NSString stringWithFormat:
+                                           @"Library/Application Support/%@/%@", top, sub]];
+                }
+            }
+        }
+    }
+    return relatives;
+}
+
+// 展开按应用的通配缓存规则：枚举 "*" 所在的父目录，为每个子目录生成具体路径。
+// 例如 Documents/*/OpenData 会展开为 Documents/<账号目录>/OpenData。
+static NSArray<NSString *> *WQMExpandPerAppPatterns(NSString *container, NSString *bundleIdentifier)
+{
+    NSMutableArray<NSString *> *relatives = [NSMutableArray new];
+    NSDictionary<NSString *, NSArray<NSString *> *> *patterns =
+        [WQMSafetyPolicy perAppCleanupPathPatterns];
+    for (NSString *pattern in patterns[bundleIdentifier]) {
+        NSArray<NSString *> *components = [pattern componentsSeparatedByString:@"/"];
+        NSInteger wildcardIndex = [components indexOfObject:@"*"];
+        if (wildcardIndex == NSNotFound) {
+            [relatives addObject:pattern];
+            continue;
+        }
+        if (wildcardIndex == 0 || wildcardIndex == (NSInteger)(components.count - 1)) continue;
+        NSMutableArray<NSString *> *parent = [NSMutableArray new];
+        for (NSInteger i = 0; i < wildcardIndex; i++) [parent addObject:components[i]];
+        NSString *parentRelative = [parent componentsJoinedByString:@"/"];
+        NSString *parentPath = [container stringByAppendingPathComponent:parentRelative];
+        NSMutableArray<NSString *> *suffix = [NSMutableArray new];
+        for (NSUInteger i = (NSUInteger)wildcardIndex + 1; i < components.count; i++) {
+            [suffix addObject:components[i]];
+        }
+        NSArray<NSString *> *entries =
+            [NSFileManager.defaultManager contentsOfDirectoryAtPath:parentPath error:nil];
+        for (NSString *entry in entries) {
+            if (entry.length == 0 || [entry isEqualToString:@"."] ||
+                [entry isEqualToString:@".."]) continue;
+            NSString *relative = [[parentRelative stringByAppendingPathComponent:entry]
+                                  stringByAppendingPathComponent:
+                                  [suffix componentsJoinedByString:@"/"]];
+            [relatives addObject:relative];
+        }
+    }
+    return relatives;
+}
+
+// 为一个 App 构建全部清理目标候选（去重、保持稳定顺序）。
+static NSArray<NSString *> *WQMCleanRelativeCandidates(NSString *container,
+                                                       NSString *bundleIdentifier)
+{
+    NSArray<NSString *> *generic = [WQMSafetyPolicy allowedCleanupRelativePaths];
+    NSMutableOrderedSet<NSString *> *candidates = [NSMutableOrderedSet orderedSetWithArray:generic];
+    for (NSString *relative in WQMApplicationSupportCacheRelatives(container)) {
+        [candidates addObject:relative];
+    }
+    for (NSString *relative in WQMExpandPerAppPatterns(container, bundleIdentifier)) {
+        [candidates addObject:relative];
+    }
+    return candidates.array;
 }
 
 @implementation WQMCacheService
@@ -221,10 +308,18 @@ static BOOL WQMValidateCleanItem(WQMCleanItem *item, NSString **reason)
             if (!wq_grant(app.containerPath)) continue;
             if (![wq_container_label(app.containerPath) isEqualToString:app.bundleIdentifier]) continue;
 
-            WQMCleanTarget *cache = WQMScanTarget(app.containerPath, @"Library/Caches", cancellation, &limited);
-            WQMCleanTarget *temp = WQMScanTarget(app.containerPath, @"tmp", cancellation, &limited);
+            NSMutableArray<WQMCleanTarget *> *targets = [NSMutableArray new];
+            for (NSString *relative in WQMCleanRelativeCandidates(app.containerPath,
+                                                                 app.bundleIdentifier)) {
+                if (cancellation.isCancelled) break;
+                [targets addObject:WQMScanTarget(app.containerPath, relative,
+                                                 app.bundleIdentifier,
+                                                 cancellation, &limited)];
+            }
             if (cancellation.isCancelled) break;
-            if (cache.bytes + temp.bytes == 0 && !limited) continue;
+            unsigned long long totalBytes = 0;
+            for (WQMCleanTarget *candidate in targets) totalBytes += candidate.bytes;
+            if (totalBytes == 0 && !limited) continue;
 
             struct stat container = {0};
             if (!wq_stat(app.containerPath, &container) || !S_ISDIR(container.st_mode)) continue;
@@ -234,7 +329,7 @@ static BOOL WQMValidateCleanItem(WQMCleanItem *item, NSString **reason)
             item.containerPath = app.containerPath;
             item.containerDevice = container.st_dev;
             item.containerInode = container.st_ino;
-            item.targets = @[cache, temp];
+            item.targets = targets;
             item.eligible = !limited;
             item.selected = item.eligible;
             if (limited) {

@@ -47,6 +47,10 @@
 /* 清理位置标签 */
 "CLEAN_CHIP_CACHE" = "缓存";
 "CLEAN_CHIP_TMP" = "临时";
+"CLEAN_CHIP_WEBKIT" = "网页缓存";
+"CLEAN_CHIP_HTTP" = "网络缓存";
+"CLEAN_CHIP_SPLASH" = "快照缓存";
+"CLEAN_CHIP_LOGS" = "日志";
 "CLEAN_COMPACT_ACCESSIBILITY" = "可清理 %@，已选择 %lu 个 App";
 "SELECT_ALL" = "全选";
 "CLEAR_SELECTION" = "取消全选";

@@ -198,7 +198,11 @@ The per-app cache cleaner re-verifies, immediately before deletion:
 - the container's `st_dev` / `st_ino` match the values captured at scan time;
 - the canonical path is inside the expected container;
 - no symlink in the ancestry redirects outside the container;
-- the relative path is in the allow-list (`Library/Caches`, `tmp`).
+- the relative path passes the allow-list: the generic list (`Library/Caches`,
+  `tmp`, `Library/WebKit`, `Library/HTTPStorages`, `Library/SplashBoard`,
+  `Library/Logs`), a cache-named directory inside `Library/Application Support`
+  (3–5 path components, last one containing "cache"), or a per-app wildcard
+  pattern (e.g. WeChat's `Documents/*/OpenData`).
 
 These checks live in `WQAppsSupport` and `WQMSafetyPolicy`, and are covered by
 `tests/run_tests.sh`.
