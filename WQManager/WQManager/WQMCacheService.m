@@ -160,7 +160,7 @@ static NSArray<NSString *> *WQMApplicationSupportCacheRelatives(NSString *contai
     for (NSString *top in topEntries) {
         NSString *topPath = [supportPath stringByAppendingPathComponent:top];
         NSDictionary *topAttr = [fm attributesOfItemAtPath:topPath error:nil];
-        if ([topAttr.fileType isEqualToString:NSFileTypeDirectory] && !topAttr.symbolicLink) {
+        if ([topAttr.fileType isEqualToString:NSFileTypeDirectory]) {
             if ([top.lowercaseString containsString:@"cache"]) {
                 [relatives addObject:[@"Library/Application Support"
                                        stringByAppendingPathComponent:top]];
@@ -170,7 +170,7 @@ static NSArray<NSString *> *WQMApplicationSupportCacheRelatives(NSString *contai
             for (NSString *sub in subEntries) {
                 NSString *subPath = [topPath stringByAppendingPathComponent:sub];
                 NSDictionary *subAttr = [fm attributesOfItemAtPath:subPath error:nil];
-                if ([subAttr.fileType isEqualToString:NSFileTypeDirectory] && !subAttr.symbolicLink &&
+                if ([subAttr.fileType isEqualToString:NSFileTypeDirectory] &&
                     [sub.lowercaseString containsString:@"cache"]) {
                     [relatives addObject:[NSString stringWithFormat:
                                            @"Library/Application Support/%@/%@", top, sub]];
