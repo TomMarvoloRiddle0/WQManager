@@ -15,6 +15,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) unsigned long long bytes;
 @property (nonatomic) BOOL bytesKnown;
 @property (nonatomic) BOOL limited;
+// 受限仅表示大小不完整（目标身份已确认，可安全清理）。
+@property (nonatomic) BOOL sizePartial;
+// 受限的具体阶段与原因，用于诊断与界面提示。
+@property (nonatomic, copy, nullable) NSString *limitedDetail;
 @property (nonatomic) BOOL selected;
 @end
 

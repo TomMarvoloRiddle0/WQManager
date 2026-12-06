@@ -203,6 +203,11 @@
 "CLEAN_FINAL_MESSAGE" = "This is the second confirmation. Cache and temporary files for %lu apps will be cleaned, with no cache backup retained.\n\nType “%@” to continue.";
 "CLEAN_INCOMPLETE_INFO" = "Cache information is incomplete";
 "CLEAN_LIMITED_REASON" = "Access, path, or cache size information is incomplete";
+"CLEAN_LIMIT_SAFETY" = "Path safety check failed";
+"CLEAN_LIMIT_LSTAT" = "Could not read file status (errno %d)";
+"CLEAN_LIMIT_NOTDIR" = "Target is not a directory";
+"CLEAN_LIMIT_PARTIAL" = "Some contents could not be read; size is partial";
+"CLEAN_LIMIT_BUDGET" = "Too much content; size measurement stopped early";
 "CLEAN_NEEDS_APP_SCAN" = "Open the Apps screen and complete an app scan first";
 "CLEAN_NOT_ELIGIBLE" = "Cannot Clean";
 "CLEAN_NO_ELIGIBLE_CACHES" = "No app caches are available to clean";

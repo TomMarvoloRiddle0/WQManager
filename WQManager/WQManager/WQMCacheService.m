@@ -65,16 +65,21 @@ static WQMCleanTarget *WQMScanTarget(NSString *container, NSString *relative,
                                         reason:&reason] ||
         !WQCacheSafetyTargetMatchesContainer(target.path, container, relative)) {
         target.limited = YES;
+        target.limitedDetail = reason ?: WQML(@"CLEAN_LIMIT_SAFETY", @"路径安全校验未通过");
         *limited = YES;
         return target;
     }
 
     struct stat st = {0};
     if (lstat(target.path.fileSystemRepresentation, &st) != 0) {
-        if (errno == ENOENT) {
+        int lstatErrno = errno;
+        if (lstatErrno == ENOENT) {
             target.bytesKnown = YES;
             return target;
         }
+        target.limited = YES;
+        target.limitedDetail = [NSString stringWithFormat:
+                                WQML(@"CLEAN_LIMIT_LSTAT", @"无法读取状态（errno %d）"), lstatErrno];
         *limited = YES;
         return target;
     }
@@ -86,6 +91,7 @@ static WQMCleanTarget *WQMScanTarget(NSString *container, NSString *relative,
     if (!S_ISDIR(st.st_mode)) {
         *limited = YES;
         target.limited = YES;
+        target.limitedDetail = WQML(@"CLEAN_LIMIT_NOTDIR", @"目标不是目录");
         return target;
     }
 
@@ -95,8 +101,17 @@ static WQMCleanTarget *WQMScanTarget(NSString *container, NSString *relative,
     if (result == WQMeasureResultKnown) {
         target.bytesKnown = YES;
     } else if (result == WQMeasureResultLimited) {
+        // 大小测量不完整不影响清理安全性：删除前会按 device/inode 重新校验目标身份。
+        // 仅标记为局部大小，不让整个 App 变为不可清理。
         target.limited = YES;
-        *limited = YES;
+        target.sizePartial = YES;
+        target.bytesKnown = YES;
+        target.limitedDetail = WQML(@"CLEAN_LIMIT_PARTIAL", @"部分内容无法读取，大小不完整");
+    } else if (result == WQMeasureResultBudgetExceeded) {
+        target.limited = YES;
+        target.sizePartial = YES;
+        target.bytesKnown = YES;
+        target.limitedDetail = WQML(@"CLEAN_LIMIT_BUDGET", @"内容过多，大小测量提前停止");
     }
     return target;
 }
@@ -303,18 +318,28 @@ static NSArray<NSString *> *WQMCleanRelativeCandidates(NSString *container,
             report([NSString stringWithFormat:WQML(@"CLEAN_SCANNING_PROGRESS", @"正在扫描缓存 %lu/%lu…"),
                     (unsigned long)index, (unsigned long)snapshot.apps.count]);
 
-            BOOL limited = NO;
             if (!app.accessAvailable || !app.identityKnown) continue;
             if (!wq_grant(app.containerPath)) continue;
             if (![wq_container_label(app.containerPath) isEqualToString:app.bundleIdentifier]) continue;
 
             NSMutableArray<WQMCleanTarget *> *targets = [NSMutableArray new];
+            BOOL limited = NO;          // 任何受限（含测量不完整），用于决定是否展示该 App
+            BOOL blocking = NO;         // 阻断性受限（策略/安全/状态读取失败），导致不可清理
+            NSMutableArray<NSString *> *blockers = [NSMutableArray new];
             for (NSString *relative in WQMCleanRelativeCandidates(app.containerPath,
                                                                  app.bundleIdentifier)) {
                 if (cancellation.isCancelled) break;
-                [targets addObject:WQMScanTarget(app.containerPath, relative,
-                                                 app.bundleIdentifier,
-                                                 cancellation, &limited)];
+                WQMCleanTarget *target = WQMScanTarget(app.containerPath, relative,
+                                                       app.bundleIdentifier,
+                                                       cancellation, &limited);
+                [targets addObject:target];
+                if (target.limited && !target.sizePartial) {
+                    blocking = YES;
+                    NSString *entry = target.limitedDetail.length
+                        ? [NSString stringWithFormat:@"%@：%@", target.relativePath, target.limitedDetail]
+                        : target.relativePath;
+                    if (![blockers containsObject:entry]) [blockers addObject:entry];
+                }
             }
             if (cancellation.isCancelled) break;
             unsigned long long totalBytes = 0;
@@ -330,10 +355,10 @@ static NSArray<NSString *> *WQMCleanRelativeCandidates(NSString *container,
             item.containerDevice = container.st_dev;
             item.containerInode = container.st_ino;
             item.targets = targets;
-            item.eligible = !limited;
+            item.eligible = !blocking;
             item.selected = item.eligible;
-            if (limited) {
-                item.limitedReason = WQML(@"CLEAN_LIMITED_REASON", @"访问、路径或缓存大小不完整");
+            if (blocking) {
+                item.limitedReason = [blockers componentsJoinedByString:@"；"];
                 anyLimited = YES;
             }
             [items addObject:item];

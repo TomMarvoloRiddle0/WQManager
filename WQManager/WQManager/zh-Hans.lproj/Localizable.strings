@@ -203,6 +203,11 @@
 "CLEAN_FINAL_MESSAGE" = "这是第二次确认。将清理 %lu 个 App 的缓存和临时文件，且不会保留缓存备份。\n\n请输入“%@”继续。";
 "CLEAN_INCOMPLETE_INFO" = "缓存信息不完整";
 "CLEAN_LIMITED_REASON" = "访问、路径或缓存大小不完整";
+"CLEAN_LIMIT_SAFETY" = "路径安全校验未通过";
+"CLEAN_LIMIT_LSTAT" = "无法读取文件状态（errno %d）";
+"CLEAN_LIMIT_NOTDIR" = "目标不是目录";
+"CLEAN_LIMIT_PARTIAL" = "部分内容无法读取，大小不完整";
+"CLEAN_LIMIT_BUDGET" = "内容过多，大小测量提前停止";
 "CLEAN_NEEDS_APP_SCAN" = "请先到“应用”页面完成一次 App 扫描";
 "CLEAN_NOT_ELIGIBLE" = "不可清理";
 "CLEAN_NO_ELIGIBLE_CACHES" = "没有可清理的 App 缓存";
