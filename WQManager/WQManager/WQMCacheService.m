@@ -59,11 +59,24 @@ static WQMCleanTarget *WQMScanTarget(NSString *container, NSString *relative,
     target.selected = YES;
 
     NSString *reason = nil;
-    if (![WQMSafetyPolicy isAllowedCleanupPath:target.path
-                            inAppDataContainer:container
-                              bundleIdentifier:bundleIdentifier
-                                        reason:&reason] ||
-        !WQCacheSafetyTargetMatchesContainer(target.path, container, relative)) {
+    BOOL policyAllowed = [WQMSafetyPolicy isAllowedCleanupPath:target.path
+                                           inAppDataContainer:container
+                                             bundleIdentifier:bundleIdentifier
+                                                      reason:&reason];
+    BOOL safetyMatches = policyAllowed &&
+        WQCacheSafetyTargetMatchesContainer(target.path, container, relative);
+    if (!safetyMatches) {
+        // 部分系统上 Library/Logs 等路径是容器内的系统级符号链接，标准化/规范化
+        // 后解析到容器外。这类路径既不可清理也不该算受限，直接跳过该候选目标。
+        NSString *standardTarget = target.path.stringByStandardizingPath;
+        NSString *standardContainer = container.stringByStandardizingPath;
+        NSString *canonicalTarget = WQCacheSafetyCanonicalPath(target.path);
+        NSString *canonicalContainer = WQCacheSafetyCanonicalPath(container);
+        BOOL insideContainer =
+            [standardTarget hasPrefix:[standardContainer stringByAppendingString:@"/"]] &&
+            ![canonicalTarget isEqualToString:canonicalContainer] &&
+            [canonicalTarget hasPrefix:[canonicalContainer stringByAppendingString:@"/"]];
+        if (!insideContainer) return nil;
         target.limited = YES;
         target.limitedDetail = reason ?: WQML(@"CLEAN_LIMIT_SAFETY", @"路径安全校验未通过");
         *limited = YES;
@@ -332,6 +345,7 @@ static NSArray<NSString *> *WQMCleanRelativeCandidates(NSString *container,
                 WQMCleanTarget *target = WQMScanTarget(app.containerPath, relative,
                                                        app.bundleIdentifier,
                                                        cancellation, &limited);
+                if (!target) continue;   // 解析到容器外的候选目标直接跳过
                 [targets addObject:target];
                 if (target.limited && !target.sizePartial) {
                     blocking = YES;
